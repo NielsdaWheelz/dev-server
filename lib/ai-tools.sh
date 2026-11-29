@@ -337,7 +337,7 @@ ai_install_instructions() {
       grep -q "^export $variable=" "$instruction_home/.config/jarvis-memory/clients.env"; then
       temporary="$(mktemp "$(dirname "$instruction_home/$relative")/.memory-instruction.XXXXXX")" || return 1
       cat "$instructions" >"$temporary" || return 1
-      printf '\n' >>"$temporary" || return 1
+      printf '\n%s\n' 'shared memory is available throughout the session, across agents and projects.' >>"$temporary" || return 1
       cat "$(dev_server_assets_dir)/memory/instruction.md" >>"$temporary" || return 1
       selected="$temporary"
     fi
