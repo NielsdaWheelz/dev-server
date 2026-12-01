@@ -1,4 +1,7 @@
 ---
+- name: Configure the private Nexus memory transport
+  ansible.builtin.import_tasks: memory-proxy.yml
+
 - name: Create root-owned Nexus host directories
   ansible.builtin.file:
     path: "{{ item }}"

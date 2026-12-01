@@ -1,0 +1,62 @@
+---
+- name: Check that the Nexus memory group has its dedicated identity
+  ansible.builtin.command:
+    argv:
+      - python3
+      - -c
+      - |
+        import grp
+        import pwd
+
+        name, gid = 'jarvis-nexus-memory', 28080
+        for lookup, identity in ((grp.getgrnam, name), (grp.getgrgid, gid)):
+            try:
+                group = lookup(identity)
+            except KeyError:
+                continue
+            if (group.gr_name, group.gr_gid) != (name, gid) or group.gr_mem:
+                raise SystemExit('Nexus memory group name or GID is already in use')
+        if any(user.pw_gid == gid for user in pwd.getpwall()):
+            raise SystemExit('a host user has the Nexus memory GID')
+  changed_when: false
+
+- name: Create the dedicated Nexus memory group
+  ansible.builtin.group:
+    name: jarvis-nexus-memory
+    gid: 28080
+    system: true
+
+- name: Install the stable Nexus memory socket directory declaration
+  ansible.builtin.copy:
+    src: jarvis-nexus-memory.conf
+    dest: /etc/tmpfiles.d/jarvis-nexus-memory.conf
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Create the Nexus memory socket directory
+  ansible.builtin.command:
+    argv:
+      - systemd-tmpfiles
+      - --create
+      - /etc/tmpfiles.d/jarvis-nexus-memory.conf
+  changed_when: false
+
+- name: Install the private Nexus memory proxy units
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - jarvis-nexus-memory.socket
+    - jarvis-nexus-memory.service
+  register: nexus_memory_proxy_units
+
+- name: Enable the private Nexus memory proxy socket
+  ansible.builtin.systemd_service:
+    name: jarvis-nexus-memory.socket
+    daemon_reload: true
+    enabled: true
+    state: "{{ 'restarted' if nexus_memory_proxy_units.changed else 'started' }}"
