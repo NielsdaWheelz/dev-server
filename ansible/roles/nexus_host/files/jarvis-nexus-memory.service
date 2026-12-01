@@ -1,0 +1,11 @@
+[Unit]
+Description=Relay Nexus memory requests to the Jarvis HTTP API
+PartOf=jarvis-nexus-memory.socket
+
+[Service]
+ExecStart=/usr/lib/systemd/systemd-socket-proxyd 127.0.0.1:8768
+DynamicUser=yes
+User=jarvis-nexus-proxy
+RestrictAddressFamilies=AF_UNIX AF_INET
+IPAddressDeny=any
+IPAddressAllow=localhost
