@@ -11,7 +11,7 @@ shared tools; retired herdr installation and removal commands remain absent.
 ```
 
 apply verifies the reviewed bootstrap source/checksum, then skid verifies the
-exact signed release paired with the managed worker. only devbox receives the authoritative
+exact signed release containing the managed worker. only devbox receives the authoritative
 yaml and `skid apply`; membership and generated state remain skid-owned. standalone
 `skid uninstall` is the separate removal operation and retains its drain rule.
 follow the [managed cutover](managed-session-cutover.md) for the coordinated release.

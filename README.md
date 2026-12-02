@@ -435,8 +435,7 @@ service-account private key remains in its separately configured private file.
 
 `lib/skidbladnir.sh` delegates installation to skid's reviewed bootstrap. the
 bootstrap pin fixes its source, checksum and exact signed release identity.
-apply also verifies the worker's execution backend and the matching local t3
-service. only devbox receives the desired hub yaml. skid
+skid verifies the worker included in that release. only devbox receives the desired hub yaml. skid
 owns services, shell integration, release cleanup and standalone uninstall.
 ordinary apply does not reconstruct tmux; a runtime change needing a drained
 terminal is reported as action required. see [the maintenance runbook](docs/gateway-separation-runbook.md).
