@@ -316,6 +316,19 @@ no memory grant. drain admitted runs before changing capture settings; disabling
 capture preserves pending exports and captured history. historical import and
 owner migration are deferred.
 
+on devbox, the nexus host role owns a unix socket at
+`/run/jarvis-nexus-memory/http.sock` that relays to the authenticated jarvis
+memory api on `127.0.0.1:8768`. the proxy uses the dedicated
+`jarvis-nexus-memory` group (gid 28080). nexus mounts the socket directory
+read-only and adds this group for its api and two workers. jarvis still checks
+the client or publisher bearer on each request.
+
+to commission the socket independently of the rest of the devbox role, run
+`ansible-playbook ansible/playbooks/nexus-memory-proxy.yml` from this checkout
+before recreating the nexus services with their memory mounts. the playbook
+requires the exact production devbox. the published directory is root-owned
+with mode 0750 and the socket has mode 0660 under the same group.
+
 ordinary `apply` installs a collector from
 [`release-pin.json`](assets/memory/release-pin.json) and reconciles connected
 profiles. it neither changes sharing authority nor rotates credentials. the

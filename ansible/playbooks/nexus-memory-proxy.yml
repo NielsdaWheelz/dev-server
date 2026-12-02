@@ -1,0 +1,18 @@
+---
+- name: Commission the Nexus memory proxy on devbox
+  hosts: devbox
+  gather_facts: true
+  become: true
+  tasks:
+    - name: Validate the exact Ubuntu devbox target
+      ansible.builtin.assert:
+        that:
+          - ansible_facts['distribution'] == 'Ubuntu'
+          - ansible_facts['distribution_release'] == 'noble'
+          - ansible_facts['architecture'] == 'x86_64'
+          - ansible_facts['hostname'] == 'dev-server'
+
+    - name: Apply only the Nexus memory proxy
+      ansible.builtin.import_role:
+        name: nexus_host
+        tasks_from: memory-proxy
