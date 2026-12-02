@@ -262,6 +262,79 @@ PY
   ((status == 0)) || return 1
 }
 
+# The worker resolves this sidecar beside its own Python interpreter. Verify
+# the reviewed platform bytes before running them or replacing a prior helper.
+ai_install_skid_worktree_helper() (
+  local bin="$1" platform pin selection release digest helper candidate stage
+  case "$(uname -s):$(uname -m)" in
+    Darwin:arm64) platform=aarch64-apple-darwin ;;
+    Linux:aarch64) platform=aarch64-unknown-linux-gnu ;;
+    Linux:x86_64) platform=x86_64-unknown-linux-gnu ;;
+    *) platform=unavailable ;;
+  esac
+  pin="$(dev_server_assets_dir)/skidbladnir/codex-worktree-pin.json"
+  dev_server_strict_json_file "$pin" 4096 || return 1
+  selection="$(python3 - "$pin" "$platform" <<'PYHELPER'
+import json
+import re
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as stream:
+    pin = json.load(stream)
+targets = {"aarch64-apple-darwin", "aarch64-unknown-linux-gnu", "x86_64-unknown-linux-gnu"}
+if not isinstance(pin, dict) or pin.keys() != {"release", "sha256"}:
+    raise SystemExit("invalid Codex worktree helper pin")
+release, hashes = pin["release"], pin["sha256"]
+if not isinstance(hashes, dict) or hashes.keys() - targets or any(
+    not isinstance(digest, str) or re.fullmatch(r"[a-f0-9]{64}", digest) is None
+    for digest in hashes.values()
+):
+    raise SystemExit("invalid Codex worktree helper checksums")
+if release is None and not hashes:
+    raise SystemExit(0)
+if not isinstance(release, str) or re.fullmatch(r"v(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}", release) is None:
+    raise SystemExit("invalid Codex worktree helper release")
+if sys.argv[2] not in hashes:
+    raise SystemExit("Codex worktree helper is unavailable on this platform")
+print(release, hashes[sys.argv[2]])
+PYHELPER
+  )" || return 1
+  helper="$bin/skid-codex-worktree"
+  if [[ -z "$selection" ]]; then
+    rm -f -- "$helper"
+    return $?
+  fi
+  read -r release digest <<<"$selection"
+  candidate="$helper"
+  if [[ ! -f "$helper" || -L "$helper" || ! -x "$helper" ||
+    "$(dev_server_sha256 "$helper")" != "$digest" ]]; then
+    stage="$(mktemp -d "$bin/.skid-codex-worktree.XXXXXX")" || return 1
+    trap 'rm -r -- "$stage"' EXIT
+    candidate="$stage/helper"
+    dev_server_download \
+      "https://github.com/NielsdaWheelz/dev-server/releases/download/$release/skid-codex-worktree-$platform" \
+      "$candidate" || return 1
+    [[ "$(dev_server_sha256 "$candidate")" == "$digest" ]] ||
+      die 'Codex worktree helper differs from the reviewed checksum'
+    chmod 0755 "$candidate" || return 1
+  fi
+  python3 - "$candidate" "$helper" <<'PYHELPER'
+import os
+import subprocess
+import sys
+
+candidate, helper = sys.argv[1:]
+try:
+    protocol = subprocess.check_output([candidate, "--protocol"], stderr=subprocess.DEVNULL, timeout=2)
+except (OSError, subprocess.SubprocessError):
+    protocol = b""
+if protocol != b"codex-worktree/3 ccf9be8cc458bd6b8336fe84d68d8893f2691a5e\n":
+    raise SystemExit("Codex worktree helper does not advertise the reviewed protocol")
+if candidate != helper:
+    os.replace(candidate, helper)
+PYHELPER
+)
+
 # Install the managed coding worker from the same immutable source and lock on
 # every host. Its absolute environment path is final before uv writes scripts.
 ai_install_skid_worker() {
@@ -285,10 +358,14 @@ ai_install_skid_worker() {
   fi
   UV_PROJECT_ENVIRONMENT="$environment" uv sync --project "$source" --frozen \
     --python 3.12 --no-dev --no-editable --extra worker || return 1
-  local passage_protocol
-  passage_protocol="$("$environment/bin/provider-runtime-worker" --passage-protocol)" ||
-    die 'skid worker does not advertise the passage protocol'
-  [[ "$passage_protocol" == 1 ]] || die 'skid worker passage protocol does not match the gateway'
+  local worker="$environment/bin/provider-runtime-worker"
+  # shellcheck source=assets/routers/skid-agent-launch
+  source "$(dev_server_assets_dir)/routers/skid-agent-launch" || return 1
+  if ! skid_worker_matches "$worker"; then
+    render_result ACTION 'skid worker' 'the reviewed source pin lacks the pinned T3 execution backend'
+    return 2
+  fi
+  ai_install_skid_worktree_helper "$environment/bin" || return 1
   link="$home/.local/share/dev-server/skid-worker"
   python3 - "$environment" "$link" <<'PYLINK'
 from pathlib import Path
@@ -312,7 +389,7 @@ ai_install_profiles() {
   [[ -f "$profile" && ! -L "$profile" ]] ||
     die "missing AI profile wrapper: $profile"
   install_managed_file "$(dev_server_assets_dir)/routers/skid-agent-launch" \
-    "$home/.local/share/dev-server/skid-agent-launch" 0644 shell.config || return 1
+    "$home/.local/share/dev-server/skid-agent-launch" 0755 shell.config || return 1
   ai_install_codex_profiles || return 1
   for command in claude-work claude-work2; do
     install_managed_file "$profile" \
@@ -577,7 +654,7 @@ ai_install() {
   done <<<"$footers"
   ((footer_status == 0)) || return "$footer_status"
   ai_install_claude || return $?
-  ai_install_skid_worker || return 1
+  ai_install_skid_worker || return "$?"
   ai_install_profiles || return 1
   ai_install_instructions || return 1
   ai_install_antigravity

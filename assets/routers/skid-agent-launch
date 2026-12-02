@@ -1,55 +1,146 @@
-# shellcheck shell=bash
-# Sourced by the installed coding profile wrappers after account setup.
-skid_profile_launch() {
-  local provider="$1" executable="$2" address
-  shift 2
+#!/usr/bin/env bash
+
+skid_worker_matches() {
+  local worker="$1"
+  [[ "$("$worker" --passage-protocol 2>/dev/null)" == 1 &&
+    "$("$worker" --session-protocol 2>/dev/null)" == managed-session/2 &&
+    "$("$worker" --managed-execution 2>/dev/null)" == t3/0.1.13 ]]
+}
+
+skid_profile_peer_address() {
+  local provider="$1" address
   unset SKID_REPLY_TO
   if [[ -n "${TMUX_PANE:-}" && -t 0 && -t 1 ]] &&
     address="$(skid peer-address "$provider" "$$")"; then
     export SKID_REPLY_TO="$address"
   fi
-  if [[ -z "${SKID_MANAGED_SOCKET:-}" ]]; then
-    if [[ "$provider" == codex && -n "${SKID_REPLY_TO:-}" ]]; then
-      # Codex preserves a loaded daemon thread's tool environment on rejoin.
-      # Bind the tool environment to this pane's native client for its lifetime.
-      set -- --no-daemon -c "shell_environment_policy.set.SKID_REPLY_TO=\"$SKID_REPLY_TO\"" "$@"
-    fi
-    exec "$executable" "$@"
+}
+
+skid_profile_launch() {
+  local provider="$1" executable="$2"
+  shift 2
+  [[ -z "${SKID_MANAGED_SOCKET:-}" ]] || {
+    printf '%s\n' 'skid: this managed launch needs a compatible gateway' >&2
+    return 78
+  }
+  skid_profile_peer_address "$provider"
+  if [[ "$provider" == codex && -n "${SKID_REPLY_TO:-}" ]]; then
+    # Codex preserves a loaded daemon thread's tool environment on rejoin.
+    set -- --no-daemon -c "shell_environment_policy.set.SKID_REPLY_TO=\"$SKID_REPLY_TO\"" "$@"
   fi
+  exec "$executable" "$@"
+}
+
+skid_managed_launch() {
+  local operation="$1" alias="$2" provider="$3" account="$4" memory_profile auth_dir
+  shift 4
+  case "$alias:$provider" in
+    codex:codex) memory_profile=codex-personal; auth_dir=.codex ;;
+    codex-work:codex | codex-work2:codex | claude-work:claude | claude-work2:claude)
+      memory_profile="$alias"
+      auth_dir=".$alias"
+      ;;
+    *) return 78 ;;
+  esac
+  local route="${BASH_SOURCE[0]}" share owner native worker selected
+  share="${route%/*}"
+  owner="${share%/.local/share/dev-server}"
+  [[ "$owner" == /* && "$share" == "$owner/.local/share/dev-server" &&
+    "$account" == "$owner/$auth_dir" && -d "$account" ]] || return 78
+  selected="$(python3 - "$owner/.local/bin/$provider" "$share/skid-worker/bin/provider-runtime-worker" <<'PYTHON'
+import os
+from pathlib import Path
+import sys
+
+for argument in sys.argv[1:]:
+    try:
+        path = Path(argument).resolve(strict=True)
+    except (OSError, RuntimeError):
+        sys.exit(1)
+    if not path.is_file() or not os.access(path, os.X_OK) or any(ord(c) < 32 or ord(c) == 127 for c in str(path)):
+        sys.exit(1)
+    print(path)
+PYTHON
+  )" || return 78
+  native="${selected%%$'\n'*}"
+  worker="${selected#*$'\n'}"
+  local -a resume=()
+  if [[ "$operation" == launch ]]; then
+    [[ "$#" -ge 2 && "$1" == "$native" && "$2" == "$worker" ]] || return 78
+    shift 2
+    [[ "${SKID_MANAGED_SOCKET:-}" == /* && "${SKID_MANAGED_RESULTS:-}" == /* &&
+      "${SKID_MANAGED_INPUT_KEY_FILE:-}" == /* && -n "${SKID_LAUNCH_ID:-}" ]] || return 78
+    if [[ -n "${SKID_RESUME_THREAD:-}" ]]; then
+      resume=(--resume)
+    fi
+  elif [[ "${1:-}" == --resume ]]; then
+    resume=(--resume)
+    shift
+  fi
+
   local -a options=()
-  local model='' effort=''
+  # Preserve the permission defaults of the corresponding interactive alias.
+  case "$provider" in
+    codex) options+=(--approval-policy never --sandbox danger-full-access) ;;
+    claude) options+=(--permission-mode bypassPermissions) ;;
+  esac
+  local model='' effort='' worktree='' workspace='' home_trust='' fork_from=''
+  local trust_additional_dirs=''
   while (($#)); do
-    case "$provider:$1" in
-      codex:--yolo | codex:--dangerously-bypass-approvals-and-sandbox)
-        options+=(--approval-policy never --sandbox danger-full-access)
+    case "$1" in
+      --account-operation)
+        [[ "$operation" == check && "$#" -eq 2 && "${#resume[@]}" -eq 0 ]] || return 64
+        case "$provider/$2" in
+          codex/thread.pin | codex/thread.unpin | codex/thread.read | codex/thread.delete_archived | codex/worktree.list | codex/worktree.remove | claude/workspace.trust) ;;
+          *) return 64 ;;
+        esac
+        options+=(--account-operation "$2")
+        shift 2
+        ;;
+      --workspace)
+        [[ "$operation" == check && "$provider" == claude && -z "$workspace" && "${2:-}" == /* ]] || return 64
+        workspace="$2"
+        options+=(--workspace "$workspace")
+        shift 2
+        ;;
+      --home-trust-launch)
+        [[ "$provider" == claude && -z "$home_trust" && -n "${2:-}" ]] || return 64
+        home_trust="$2"
+        [[ "$operation" == check || "$home_trust" == "${SKID_LAUNCH_ID:-}" ]] || return 64
+        options+=(--home-trust-launch "$home_trust")
+        shift 2
+        ;;
+      --worktree)
+        [[ -z "$worktree" && "${#resume[@]}" -eq 0 ]] || return 64
+        worktree=1
+        options+=(--worktree)
         shift
         ;;
-      claude:--dangerously-skip-permissions)
-        options+=(--permission-mode bypassPermissions)
-        shift
+      --fork-from)
+        [[ "$provider" == codex && -n "$worktree" && -z "$fork_from" && -n "${2:-}" ]] || return 64
+        fork_from="$2"
+        options+=(--fork-from "$fork_from")
+        shift 2
         ;;
-      *:--model)
-        (($# > 1)) || return 64
+      --model)
+        [[ -z "$model" && -n "${2:-}" ]] || return 64
         model="$2"
         shift 2
         ;;
-      claude:--effort)
-        (($# > 1)) || return 64
-        effort="$2"
+      --add-dir)
+        [[ "${2:-}" == /* ]] || return 64
+        options+=(--add-dir "$2")
         shift 2
         ;;
-      codex:-c)
-        (($# > 1)) || return 64
-        case "$2" in
-          model_reasoning_effort=\"*\")
-            effort="${2#model_reasoning_effort=\"}"
-            effort="${effort%\"}"
-            ;;
-          *)
-            printf '%s\n' 'skid worker: unsupported codex profile override' >&2
-            return 64
-            ;;
-        esac
+      --trust-additional-dirs)
+        [[ "$provider" == claude && -z "$trust_additional_dirs" ]] || return 64
+        trust_additional_dirs=1
+        options+=(--trust-additional-dirs)
+        shift
+        ;;
+      --effort)
+        [[ -z "$effort" && -n "${2:-}" ]] || return 64
+        effort="$2"
         shift 2
         ;;
       *)
@@ -64,11 +155,55 @@ skid_profile_launch() {
   if [[ -n "$effort" ]]; then
     options+=(--effort "$effort")
   fi
+
+  export HOME="$owner"
+  unset CODEX_HOME CLAUDE_CONFIG_DIR CODEX_MANAGED_BY_NPM CODEX_MANAGED_BY_BUN \
+    CODEX_MANAGED_BY_PNPM CODEX_MANAGED_BY_VITE_PLUS CODEX_MANAGED_PACKAGE_ROOT \
+    CODEX_API_KEY OPENAI_API_KEY CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN \
+    CLAUDE_CODE_USE_BEDROCK CLAUDE_CODE_USE_VERTEX CLAUDE_CODE_USE_FOUNDRY
   case "$provider" in
-    codex) export SKID_MANAGED_PROVIDER=Codex ;;
-    claude) export SKID_MANAGED_PROVIDER=Claude ;;
+    codex) export CODEX_HOME="$account" SKID_MANAGED_PROVIDER=Codex ;;
+    claude) export CLAUDE_CONFIG_DIR="$account" SKID_MANAGED_PROVIDER=Claude ;;
   esac
-  exec "$HOME/.local/share/dev-server/skid-worker/bin/provider-runtime-worker" "$provider" \
-    --executable "$executable" --socket "$SKID_MANAGED_SOCKET" --results "$SKID_MANAGED_RESULTS" \
-    "${options[@]}"
+  [[ -r "$share/memory-profile.sh" ]] && skid_worker_matches "$worker" || return 78
+  local -a preflight=()
+  if [[ "$operation" == launch && "$provider" == claude ]]; then
+    workspace="$PWD"
+    preflight=(--workspace "$workspace")
+  fi
+  (
+    unset SKID_RESUME_THREAD SKID_MANAGED_SOCKET SKID_MANAGED_RESULTS SKID_MANAGED_INPUT_KEY_FILE SKID_LAUNCH_ID
+    "$worker" --check-executable "$provider" "$native" "${resume[@]}" "${preflight[@]}" "${options[@]}"
+  ) </dev/null >/dev/null 2>&1 || {
+    local code=$?
+    [[ "$code" == 77 && -n "$workspace" ]] && return 77
+    [[ "$code" == 79 && -n "$worktree" ]] && return 79
+    case "$code" in
+      81)
+        # The worker rechecks trust before native contact and can record a
+        # refusal against this launch if consent disappeared after host check.
+        [[ "$operation" == launch ]] || return 81
+        ;;
+      80|82) return "$code" ;;
+      *) return 78 ;;
+    esac
+  }
+  if [[ "$operation" == check ]]; then
+    printf '%s\n' "$selected"
+    return
+  fi
+
+  # shellcheck disable=SC1091 # shared installed profile credential owner.
+  source "$share/memory-profile.sh" || return 78
+  jarvis_memory_profile_env "$owner" "$memory_profile" || return 78
+  skid_profile_peer_address "$provider"
+  exec "$worker" "$provider" --executable "$native" --socket "$SKID_MANAGED_SOCKET" \
+    --results "$SKID_MANAGED_RESULTS" "${options[@]}"
 }
+
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  if [[ "$#" -lt 4 || ( "$1" != check && "$1" != launch ) ]]; then
+    exit 64
+  fi
+  skid_managed_launch "$@"
+fi

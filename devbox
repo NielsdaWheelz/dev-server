@@ -5,6 +5,8 @@ base_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 
 # shellcheck source=lib/common.sh
 source "$base_dir/lib/common.sh"
+# shellcheck source=lib/skidbladnir.sh
+source "$base_dir/lib/skidbladnir.sh"
 
 server_name='dev-server'
 server_type='cpx31'
@@ -881,6 +883,7 @@ cmd_apply() {
     usage >&2
     return 64
   }
+  skidbladnir_release_pin >/dev/null || return "$?"
 
   trap cleanup_on_exit EXIT
   trap 'exit 129' HUP
