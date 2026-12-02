@@ -285,7 +285,10 @@ ai_install_skid_worker() {
   fi
   UV_PROJECT_ENVIRONMENT="$environment" uv sync --project "$source" --frozen \
     --python 3.12 --no-dev --no-editable --extra worker || return 1
-  "$environment/bin/provider-runtime-worker" --help >/dev/null || return 1
+  local passage_protocol
+  passage_protocol="$("$environment/bin/provider-runtime-worker" --passage-protocol)" ||
+    die 'skid worker does not advertise the passage protocol'
+  [[ "$passage_protocol" == 1 ]] || die 'skid worker passage protocol does not match the gateway'
   link="$home/.local/share/dev-server/skid-worker"
   python3 - "$environment" "$link" <<'PYLINK'
 from pathlib import Path
