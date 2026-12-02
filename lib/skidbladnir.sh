@@ -41,23 +41,12 @@ PY
 # dev-server owns the reviewed release pair and desired yaml on the hub.
 skidbladnir_apply() {
   local platform="$1" home assets pin source_sha installer_sha release_version release_sha
-  local config private android_push desired_config status diagnostic worker_sha worker_dir worker
+  local config private android_push desired_config status diagnostic
   case "$platform" in macos | arch | devbox) ;; *) return 64 ;; esac
   home="$(dev_server_home)"
   assets="$(dev_server_assets_dir)/skidbladnir"
   pin="$(skidbladnir_release_pin)" || return "$?"
   IFS=$'\t' read -r source_sha installer_sha release_version release_sha <<<"$pin"
-  worker_sha="$(cat "$assets/worker-pin")" || return 1
-  [[ "$worker_sha" =~ ^[0-9a-f]{40}$ ]] || die 'invalid skid worker source pin'
-  worker_dir="$home/.local/share/dev-server/skid-worker"
-  worker="$worker_dir/bin/provider-runtime-worker"
-  # shellcheck source=assets/routers/skid-agent-launch
-  source "$(dev_server_assets_dir)/routers/skid-agent-launch" || return 1
-  if [[ "$(readlink "$worker_dir")" != "$home/.local/share/dev-server/skid-workers/$worker_sha/environment" ]] ||
-    ! skid_worker_matches "$worker"; then
-    render_result ACTION skid 'the paired managed worker must be installed before the gateway'
-    return 2
-  fi
   if [[ "$platform" == devbox ]]; then
     config="${XDG_CONFIG_HOME:-$home/.config}/skidbladnir"
     private="${XDG_CONFIG_HOME:-$home/.config}/dev-server"
@@ -124,12 +113,7 @@ PYDIAG
     render_result ERROR skid "${diagnostic:-installation failed; inspect skid before retrying}"
     return 1
   fi
-  if ! uv run --locked --script "$assets/provision-t3.py" provision \
-    --skid-state "${XDG_STATE_HOME:-$home/.local/state}/skidbladnir" --config "$assets/config.yaml" >/dev/null; then
-    render_result ACTION skid 'gateway installed; host-local T3 setup requires attention'
-    return 2
-  fi
-  render_result CHANGED skid 'reviewed signed release and host-local T3 are ready'
+  render_result CHANGED skid 'reviewed signed release is ready'
   # Only the authoritative hub receives desired configuration: the committed yaml
   # plus the host's private android_push block. membership and generated state
   # belong to skid; enrollment is an explicit cutover operation.

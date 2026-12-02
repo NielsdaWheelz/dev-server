@@ -359,10 +359,7 @@ intact. funnel and foreign owned handlers refuse activation.
 ## agent fleet
 
 the [fleet yaml](assets/skidbladnir/config.yaml) declares each coding profile's
-exact alias, provider and account home. ordinary host apply installs the
-[host-local t3 service](docs/skid-t3-host-provisioning.md) and registers those
-profiles. skid uses that service for fresh launches and exact conversation
-recovery. stage the yaml before upgrading an
+exact alias, provider and account home. ordinary host apply installs the signed skid release and its managed-session runtime. the native tools use the declared accounts. stage the yaml before upgrading an
 existing hub under the [cutover runbook](docs/managed-session-cutover.md).
 devbox bootstraps the fleet as its hub. workstations join it with
 `skid connect`/`skid join`. `terminal: ghostty` is fleet-wide and only the mac

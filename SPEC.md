@@ -371,13 +371,9 @@ new homes require their own login.
 
 `assets/skidbladnir/config.yaml` declares the profile keys, labels and order
 as personal desired state. command values are exactly `codex`, `codex-work`,
-`codex-work2`, `claude-work` and `claude-work2`. the managed router checks the
-exact alias, provider and account home. it passes the canonical executable,
-matching memory profile and existing permission defaults to the selected
-worker. ordinary workstation and devbox apply provision t3 from a
-digest-checked release and this same fleet declaration. worker selection
-requires its `--managed-execution` result to match that release.
-[host setup](docs/skid-t3-host-provisioning.md)
+`codex-work2`, `claude-work` and `claude-work2`. the skid release supplies the managed launcher, worker and provider adapters.
+dev-server supplies the native provider tools, account homes and fleet settings.
+[cutover](docs/managed-session-cutover.md)
 
 bare terminal-owned codex respects inherited `CODEX_HOME`; named work
 wrappers force their normal homes. managed conversation custody belongs to
@@ -634,10 +630,7 @@ reviewed signed release version and source sha. the signed archive must match
 both before the installer changes services or selects the release. apply checks
 the installed identity again after startup.
 an absent reviewed release yields action required before either top-level apply
-begins. worker installation requires passage protocol 1, `managed-session/2`
-and the pinned t3 execution backend before selecting the environment from
-`worker-pin`. shared host apply provisions and authenticates the local t3
-service from the fleet declaration before reporting success.
+begins. the signed skid release includes its managed session runtime.
 skid owns installation, dependencies, runtime admission,
 readiness and eligible release cleanup. a terminal-runtime replacement requiring
 maintenance returns action required; host apply never stops tmux or rewrites its
