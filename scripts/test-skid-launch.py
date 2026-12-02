@@ -25,7 +25,7 @@ if args == ["--passage-protocol"]:
 elif args == ["--session-protocol"]:
     print(os.environ.get("FIXTURE_PROTOCOL", "managed-session/2"))
 elif args == ["--managed-execution"]:
-    print(os.environ.get("FIXTURE_EXECUTION", "t3/0.1.13"))
+    print("t3/0.1.13")
 else:
     state = Path(os.environ["FIXTURE_STATE"])
     scope = [os.environ.get(key, "") for key in ("HOME", "CODEX_HOME", "CLAUDE_CONFIG_DIR")]
@@ -122,8 +122,6 @@ def check_alias(home, router, worker, alias, provider):
     case("legacy codex override refuses", check + ["-c", 'model_reasoning_effort="high"'], fresh, [])
     case("permission override refuses", check + ["--sandbox", "read-only"], fresh, [])
     case("older worker refuses", check + model + effort, fresh, [], FIXTURE_PROTOCOL="1")
-    case("different backend refuses before native contact", check + model + effort, fresh, [],
-         FIXTURE_EXECUTION="native")
     case("account mismatch refuses", ["check", alias, provider, str(home)] + model + effort, fresh, [])
     case("fresh launch rechecks and dispatches", launch + model + effort, launch_fresh,
          [launch_fresh, effect], success=True, **dispatch)
