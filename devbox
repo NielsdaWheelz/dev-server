@@ -836,7 +836,7 @@ run_ansible_apply() {
     render_result DEFERRED docker.config 'running containers keep current daemon inputs'
   fi
   if grep -Fq DEV_SERVER_TMUX_DEFERRED "$ansible_output"; then
-    render_result DEFERRED tmux 'running sessions use the prior server; finish work and pause session creation, then from outside tmux use skid update --restart-terminals if supported, or the reviewed release installer with --restart-terminals; this stops and reconstructs the workspace'
+    render_result DEFERRED tmux 'running sessions use the prior server. keep it running to preserve live shells. schedule terminal reconstruction separately with the reviewed installer and --restart-terminals from outside tmux.'
   fi
   if grep -Fq DEV_SERVER_REBOOT_DEFERRED "$ansible_output"; then
     render_result DEFERRED system.reboot 'reboot-required is present'
