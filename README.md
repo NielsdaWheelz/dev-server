@@ -18,8 +18,9 @@ interrupt services and workloads. tmux servers and panes are not restarted by
 host apply; an affected client may reconnect or need manual resume.
 
 skid's reviewed [bootstrap pin](assets/skidbladnir/bootstrap-pin.json) selects
-an immutable installer, which verifies and installs the latest signed stable
-release. only devbox receives authoritative personal yaml. full removal uses
+the installer and an exact signed release for the paired worker. the managed
+cutover candidate waits for that release. only devbox receives authoritative
+personal yaml. full removal uses
 standalone `skid uninstall`; host apply installs skid again. herdr and
 herdr-mobile commands are retired; apply does not discard workers.
 
@@ -132,12 +133,12 @@ their authentication, configuration, history, memories, plugins and trust stay
 in place. existing environment-override semantics remain intact.
 
 the configured skid profile commands are exactly `codex`, `codex-work`,
-`codex-work2`, `claude-work` and `claude-work2`. ordinary shell aliases and
-wrappers own permissions, account selection and memory credentials. skid
-evaluates the configured command once after normal shell startup. skid adds no flags,
-sockets or identity plugin.
+`codex-work2`, `claude-work` and `claude-work2`. the managed router binds each
+alias to its declared provider, native account and canonical executable. the
+worker applies the existing profile permission defaults and qualifies writes
+against the effective provider settings.
 [the runbook](docs/gateway-separation-runbook.md#provider-and-jarvis-contract)
-records the consumer and blocked jarvis deployment boundary.
+describes how jarvis uses the enrolled skid client.
 
 normal `apply` on the managed hosts maintains codex through the checked
 official installer even when its native command already works. this requires network
@@ -165,7 +166,8 @@ prefix. native update may interrupt clients. the official cli installer owns its
 eligible release cleanup; account-daemon retention is upstream-owned.
 
 future account and skid cli invocations follow the canonical selection without
-a repository edit or gateway restart. direct `codex update` is not the checked
+a repository edit or gateway restart. an updated executable needs managed
+qualification. direct `codex update` is not the checked
 maintenance path: its [shell pipeline can hide download failure](docs/issues/codex-self-update-pipeline.md).
 `codex-work update` also retains the separate
 [upstream discovery limitation](docs/issues/codex-installation-discovery.md).
@@ -187,8 +189,8 @@ interactive zsh aliases add `--yolo` to codex commands and
 `--dangerously-skip-permissions` to claude commands. the defaults live in
 [`assets/dotfiles/zsh_helpers`](assets/dotfiles/zsh_helpers). after applying,
 start a shell or `source ~/.zsh_helpers`. `command codex`, `command claude`, and
-the corresponding work names bypass the alias for one invocation. skid's
-personal yaml uses those ordinary command names, so the same shell defaults apply.
+the corresponding work names bypass the alias for one invocation. the
+managed router sets the matching provider defaults explicitly.
 
 ```sh
 codex-work login
@@ -208,6 +210,8 @@ recorded when installed; `codex-work` and `codex-work2` always select their name
 homes there, independently of runtime `HOME`. ordinary wrappers pass arguments
 unchanged. ordinary account commands are stock launches. bare `codex` follows
 inherited `CODEX_HOME`; named wrappers select their normal account homes.
+skid agent creation uses the separately provisioned managed route and explicit
+profile homes. shell launches remain owned by their terminals.
 provider settings own ordinary daemon auto-start. host apply starts/reuses, updates
 and checks each account daemon; skid only observes existing account quota
 and terminal evidence. it neither manages daemon lifetime nor associates a
@@ -354,10 +358,10 @@ intact. funnel and foreign owned handlers refuse activation.
 
 ## agent fleet
 
-[personal yaml](assets/skidbladnir/config.yaml) retains profile keys, labels,
-order and observation accounts, with ordinary command values and the
-`resume_command` that workspace recovery uses. the yaml names no hub: devbox is
-the hub because it bootstraps the fleet and the workstations join it with
+the [fleet yaml](assets/skidbladnir/config.yaml) declares each coding profile's
+exact alias, provider and account home. ordinary host apply installs the signed skid release and its managed-session runtime. the native tools use the declared accounts. stage the yaml before upgrading an
+existing hub under the [cutover runbook](docs/managed-session-cutover.md).
+devbox bootstraps the fleet as its hub. workstations join it with
 `skid connect`/`skid join`. `terminal: ghostty` is fleet-wide and only the mac
 reads it; each host retains its login shell and self-selection default.
 dev-server writes no roster or generated runtime config.
@@ -371,7 +375,7 @@ dev-server writes no roster or generated runtime config.
 2. authorize the mac operator's ssh public key on the tower. compare
    `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` at the tower with the
    fingerprint shown on the first connection from the mac.
-3. confirm the running jarvis worker contract accepts the `desktop` machine.
+3. confirm the installed jarvis session client accepts the `desktop` machine.
    run `skid connect` on the mac and enter its private invitation with
    `skid join --name desktop` on the tower. run `skid connect` on the tower
    once to publish its gateway. sign in to the profiles you intend to use.
@@ -430,8 +434,8 @@ committed yaml, so profiles and every other setting change only in git. the
 service-account private key remains in its separately configured private file.
 
 `lib/skidbladnir.sh` delegates installation to skid's reviewed bootstrap. the
-bootstrap pin fixes its source and checksum; skid selects and authenticates the
-latest signed stable release. only devbox receives the desired hub yaml. skid
+bootstrap pin fixes its source, checksum and exact signed release identity.
+skid verifies the worker included in that release. only devbox receives the desired hub yaml. skid
 owns services, shell integration, release cleanup and standalone uninstall.
 ordinary apply does not reconstruct tmux; a runtime change needing a drained
 terminal is reported as action required. see [the maintenance runbook](docs/gateway-separation-runbook.md).

@@ -245,6 +245,7 @@ workstation_preflight() {
 
 workstation_apply() {
   local memory_status status ai_status=0 before_pending
+  skidbladnir_release_pin >/dev/null || return "$?"
   trap workstation_cleanup_on_exit EXIT
   trap 'exit 129' HUP
   trap 'exit 130' INT

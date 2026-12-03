@@ -97,7 +97,7 @@ tmux_report_binary_activation() {
     }
     if [[ "$server_version" != "${client_version#tmux }" ]]; then
       render_result DEFERRED tmux \
-        "running sessions use the prior server; finish work and pause session creation, then from outside tmux use skid update --restart-terminals if supported, or the reviewed release installer with --restart-terminals; this stops and reconstructs the workspace"
+        "running sessions use the prior server. keep it running to preserve live shells. schedule terminal reconstruction separately with the reviewed installer and --restart-terminals from outside tmux."
     fi
     return 0
   else

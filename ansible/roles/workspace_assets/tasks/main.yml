@@ -51,13 +51,16 @@
     - zshenv
     - zshrc
 
-- name: Install explicit AI profile wrapper
+- name: Install exact AI profile launchers
   ansible.builtin.copy:
-    src: "{{ playbook_dir }}/../../assets/routers/ai-profile"
-    dest: "/home/{{ devbox_user }}/.local/share/dev-server/assets/routers/ai-profile"
+    src: "{{ playbook_dir }}/../../assets/routers/{{ item }}"
+    dest: "/home/{{ devbox_user }}/.local/share/dev-server/assets/routers/{{ item }}"
     owner: "{{ devbox_user }}"
     group: "{{ devbox_user }}"
     mode: "0755"
+  loop:
+    - ai-profile
+    - ai-native-launch
 
 - name: Install exact claude status line script
   ansible.builtin.copy:

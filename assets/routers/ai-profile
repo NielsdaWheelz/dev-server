@@ -27,5 +27,5 @@ esac
 source "$HOME/.local/share/dev-server/memory-profile.sh"
 jarvis_memory_profile_env "$HOME" "${0##*/}"
 # shellcheck disable=SC1091 # installed profile launcher.
-source "$HOME/.local/share/dev-server/skid-agent-launch"
-skid_profile_launch claude "$real_binary" "$@"
+source "$HOME/.local/share/dev-server/ai-native-launch"
+ai_profile_launch claude "$real_binary" "$@"

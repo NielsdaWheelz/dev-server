@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+
+ai_profile_launch() {
+  local provider="$1" executable="$2" address
+  shift 2
+  [[ -z "${SKID_MANAGED_SOCKET:-}" ]] || return 78
+  unset SKID_REPLY_TO
+  if [[ -n "${TMUX_PANE:-}" && -t 0 && -t 1 ]] &&
+    address="$(skid peer-address "$provider" "$$")"; then
+    export SKID_REPLY_TO="$address"
+  fi
+  if [[ "$provider" == codex && -n "${SKID_REPLY_TO:-}" ]]; then
+    # Codex preserves a loaded daemon thread's tool environment on rejoin.
+    set -- --no-daemon -c "shell_environment_policy.set.SKID_REPLY_TO=\"$SKID_REPLY_TO\"" "$@"
+  fi
+  exec "$executable" "$@"
+}
