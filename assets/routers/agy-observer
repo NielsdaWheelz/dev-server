@@ -72,7 +72,7 @@ def configure(install):
             raise SystemExit("agy observation unavailable: skid executable missing")
         if current is not None and (
             not isinstance(current, dict) or current.get("enabled", True) is not True
-            or current.get("type", "command") != "command"
+            or current.get("type", "command") not in ("", "command")
             or ("command" in current and not isinstance(current["command"], str))
         ):
             raise SystemExit("agy observation unavailable: status line disabled or unsupported")
@@ -96,6 +96,12 @@ def configure(install):
     conflict = False
     if isinstance(current, dict) and current.get("command") == command:
         original = state["original"] or {}
+        # Stock materializes its omitted command-renderer type as an empty string.
+        if current.get("type") == "":
+            if "type" in original:
+                current["type"] = original["type"]
+            else:
+                current.pop("type")
         if "command" in original:
             current["command"] = original["command"]
         else:
