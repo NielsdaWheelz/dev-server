@@ -1,4 +1,5 @@
 version: 1
+terminal: ghostty
 profiles:
   - name: personal
     label: "Codex · Personal"
@@ -25,4 +26,3 @@ profiles:
     command: claude-work2
     provider: claude
     home: ~/.claude-work2
-terminal: ghostty

@@ -5,7 +5,9 @@ jarvis_memory_profile_env() {
   [ "$#" -eq 2 ] || return 64
   unset JARVIS_MEMORY_CODEX_PERSONAL_BEARER JARVIS_MEMORY_CODEX_WORK_BEARER \
     JARVIS_MEMORY_CODEX_WORK2_BEARER JARVIS_MEMORY_CLAUDE_PERSONAL_BEARER \
-    JARVIS_MEMORY_CLAUDE_WORK_BEARER JARVIS_MEMORY_CLAUDE_WORK2_BEARER
+    JARVIS_MEMORY_CLAUDE_WORK_BEARER JARVIS_MEMORY_CLAUDE_WORK2_BEARER \
+    JARVIS_MEMORY_ANTIGRAVITY_PERSONAL_BEARER JARVIS_MEMORY_CAPTURE_BEARER
+  export JARVIS_MEMORY_PROFILE="$2"
   case "$2" in
   codex-personal) _jarvis_memory_variable=JARVIS_MEMORY_CODEX_PERSONAL_BEARER ;;
   codex-work) _jarvis_memory_variable=JARVIS_MEMORY_CODEX_WORK_BEARER ;;
@@ -13,7 +15,7 @@ jarvis_memory_profile_env() {
   claude-personal) _jarvis_memory_variable=JARVIS_MEMORY_CLAUDE_PERSONAL_BEARER ;;
   claude-work) _jarvis_memory_variable=JARVIS_MEMORY_CLAUDE_WORK_BEARER ;;
   claude-work2) _jarvis_memory_variable=JARVIS_MEMORY_CLAUDE_WORK2_BEARER ;;
-  '') return 0 ;;
+  antigravity-personal | '') JARVIS_MEMORY_PROFILE=''; return 0 ;;
   *) return 64 ;;
   esac
   if [ -f "$1/.config/jarvis-memory/clients.env" ]; then

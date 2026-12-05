@@ -299,7 +299,10 @@ binary is maintained with `agy update` using the owner's home. apply verifies th
 resulting version and reports installation, version change or unchanged version.
 an invalid canonical command or symlink produces an `ACTION` for manual repair.
 the operator owns sign-in, migration, uninstallation and cleanup of legacy
-launchers or gemini cli.
+launchers or gemini cli. the human entry point is `~/bin/agy`; an accepted
+antigravity profile uses the same launcher. `ai_install_instructions` owns
+`~/.gemini/AGENTS.md` after checking the existing file. capture-only deployment
+uses the native `~/.gemini` state root. [memory connection and qualification](docs/issues/agy-native-memory-header.md).
 
 claude maintenance is deferred because its native updater can return success
 after launcher activation fails. preserve bootstrap/adoption until the

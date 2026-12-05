@@ -27,6 +27,7 @@ def main() -> None:
         account = profile["account"]
         home = collector.homes[account]
         root = owner_home / (
+            ".gemini" if home.provider == "antigravity" else
             f".{home.provider}" if account.endswith("-personal") else f".{account}"
         )
         if (
@@ -46,6 +47,16 @@ def main() -> None:
         root = Path(profile["state_root"])
         provider = profile["provider"]
         account = profile["account"]
+        if provider == "antigravity":
+            if profile["connect"]:
+                raise SystemExit("agy memory connection unavailable: no qualified environment-backed HTTP header")
+            target = root / "config/mcp_config.json"
+            value = json.loads(target.read_bytes()) if target.exists() else {}
+            current = value.get("mcpServers", {}).get("jarvis-memory")
+            if current is not None:
+                # No version has installed an owned entry. Never erase a user's server.
+                raise SystemExit("agy memory server conflicts with an existing jarvis-memory entry")
+            continue
         if provider == "codex":
             target = root / "config.toml"
             value = tomllib.loads(target.read_text()) if target.exists() else {}

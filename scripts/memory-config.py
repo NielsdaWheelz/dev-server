@@ -49,8 +49,12 @@ def main() -> None:
             raise ValueError("declare an absolute home for each memory host")
         declaration = json.loads(args.declaration.read_bytes())
         lanes = declaration["lanes"]
-        if {(lane["machine"], lane["account"]) for lane in lanes} != MEMORY_IDENTITIES:
-            raise ValueError(f"declare all {len(MEMORY_IDENTITIES)} lanes")
+        identities = {(lane["machine"], lane["account"]) for lane in lanes}
+        required = {identity for identity in MEMORY_IDENTITIES if identity[1] != "antigravity-personal"}
+        if not required <= identities <= MEMORY_IDENTITIES:
+            raise ValueError("declare the existing fleet lanes and only enrolled agy lanes")
+        if any(lane["provider"] == "antigravity" and lane.get("connect") is True for lane in lanes):
+            parser.exit(1, "agy memory connection unavailable: stock CLI has no qualified environment-backed HTTP header\n")
         credential_keys = (
             {f"capture:{machine}" for machine in homes}
             | {f"client:{machine}:{account}" for machine, account in MEMORY_IDENTITIES}
@@ -159,9 +163,11 @@ def main() -> None:
             for lane in config.lanes:
                 if lane.machine != machine or lane.provider == "jarvis":
                     continue
+                if lane.provider == "antigravity" and not lane.admit:
+                    continue
                 root = Path(owner_home) / (
-                    f".{lane.provider}"
-                    if lane.account.endswith("-personal")
+                    ".gemini" if lane.provider == "antigravity" else
+                    f".{lane.provider}" if lane.account.endswith("-personal")
                     else f".{lane.account}"
                 )
                 collector_homes[lane.account] = {

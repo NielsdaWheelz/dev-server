@@ -1,0 +1,61 @@
+#!/bin/bash
+# The human subscriber login owns this wrapper. Service users have separate homes.
+set -eu
+native="$HOME/.local/bin/agy"
+[[ -f "$native" && -x "$native" && ! -L "$native" ]] || {
+  printf 'stock agy unavailable at %s\n' "$native" >&2
+  exit 78
+}
+# shellcheck disable=SC1091 # installed by ai_install_profiles.
+source "$HOME/.local/share/dev-server/memory-profile.sh"
+case "${JARVIS_MEMORY_PROFILE-unset}" in
+'') jarvis_memory_profile_env "$HOME" '' ;;
+*) jarvis_memory_profile_env "$HOME" antigravity-personal ;;
+esac
+unset GEMINI_API_KEY GOOGLE_API_KEY GOOGLE_APPLICATION_CREDENTIALS GOOGLE_GENAI_USE_VERTEXAI
+case "${1-}" in
+help|--help|-h|--version|version|mcp|models|agents|agent|plugin|plugins|update|install|changelog|remote-control|mic-serve)
+  exec "$native" "$@" ;;
+acp)
+  # ACP reads its own native settings and accepts different CLI flags.
+  if [[ "${2-}" == --help || "${2-}" == -h ]]; then exec "$native" "$@"; fi
+  python3 - "$HOME/.gemini/antigravity-cli/settings.json" <<'PYCONFIG' || exit 78
+import json, sys
+from pathlib import Path
+try:
+    settings = json.loads(Path(sys.argv[1]).read_bytes())
+    if settings.get("useG1Credits") is not False or settings.get("modelProvider") or settings.get("gcp"):
+        raise ValueError()
+except (OSError, ValueError):
+    sys.exit("subscriber ACP requires native settings with credits disabled and personal account funding")
+PYCONFIG
+  exec "$native" "$@" ;;
+esac
+# Deliberate per-session overrides must themselves exclude credit use. Never
+# expand a user settings file onto process arguments.
+options=("$@")
+custom=0
+for ((i=0; i<${#options[@]}; i++)); do
+  case "${options[i]}" in
+  --settings|-settings) ((i+=1)); settings="${options[i]-}" ;;
+  --settings=*|-settings=*) settings="${options[i]#*=}" ;;
+  *) continue ;;
+  esac
+  ((custom == 0)) || { echo 'multiple agy settings overrides' >&2; exit 64; }
+  custom=1
+  printf '%s' "$settings" | python3 -c '
+import json, sys
+from pathlib import Path
+try:
+    spec = sys.stdin.read()
+    value = json.loads(spec if spec.lstrip().startswith("{") else Path(spec).read_text())
+    if not isinstance(value, dict) or value.get("useG1Credits") is not False or value.get("modelProvider") or value.get("gcp"):
+        raise ValueError()
+except (OSError, ValueError):
+    sys.exit("subscriber settings must disable credit use and API funding")
+' || exit 78
+done
+if ((custom == 0)); then
+  set -- --settings '{"useG1Credits":false,"modelProvider":""}' "$@"
+fi
+exec "$native" "$@"

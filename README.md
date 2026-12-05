@@ -153,7 +153,10 @@ there is no fallback or automatic rollback.
 
 apply installs the antigravity cli as `~/.local/bin/agy` on each host and
 runs `agy update` on an existing native installation. sign in interactively by
-running `agy`. remove old launchers or gemini cli and repair conflicts manually.
+running `agy`. the interactive command `~/bin/agy` selects the personal stock
+binary, clears inherited memory and api credentials, and launches with paid credits
+off. common global rules live at `~/.gemini/AGENTS.md`; a differing user file
+blocks replacement. remove old launchers or gemini cli and repair conflicts manually.
 keep `~/.gemini` if you remove the gemini cli package. antigravity uses it too.
 
 claude retains bootstrap/adoption only: missing commands use the official
@@ -357,6 +360,16 @@ intact. funnel and foreign owned handlers refuse activation.
 [remaining host qualification](docs/issues/universal-memory-activation.md).
 
 ## agent fleet
+
+after upgrading fleet readers, the hub can advertise the optional agy profile.
+put the selected subscriber email alone in
+`~/.config/dev-server/skidbladnir-agy-fleet-account` on the hub. on each
+enrolled login put that same email in `~/.config/dev-server/skidbladnir-agy-account`.
+an absent or differing host opt-in excludes the row there. skid reconciles
+native observation when it applies the profile. remove the host opt-in and
+reapply to restore the prior status line. tool permission hooks await separate
+qualification alongside user-owned policies.
+the two files let the hub advertise an account without enrolling itself.
 
 the [fleet yaml](assets/skidbladnir/config.yaml) declares each coding profile's
 exact alias, provider and account home. ordinary host apply installs the signed skid release and its managed-session runtime. the native tools use the declared accounts. stage the yaml before upgrading an

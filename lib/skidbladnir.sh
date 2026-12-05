@@ -37,6 +37,31 @@ PY
   printf '%s\n' "$selected"
 }
 
+# profiles is the final list in the committed YAML. The fleet identity and each
+# machine's opt-in are independent, so publishing a row never enrolls its hub.
+skidbladnir_render_config() {
+  local assets="$1" account="$2/skidbladnir-agy-fleet-account"
+  cat -- "$assets/config.yaml" || return 1
+  if [[ -e "$account" || -L "$account" ]]; then
+    [[ -f "$account" && ! -L "$account" ]] || die 'agy fleet account must be a regular file'
+    python3 - "$account" <<'PYAGY' || return 1
+import json, sys
+from pathlib import Path
+email = Path(sys.argv[1]).read_text().removesuffix("\n")
+if (email.count("@") != 1 or not all(email.split("@")) or len(email) > 254
+        or any(c.isspace() or not c.isprintable() for c in email)):
+    sys.exit("invalid agy fleet subscriber email")
+print("""  - name: antigravity-personal
+    label: "Antigravity · Personal"
+    command: agy
+    provider: antigravity
+    home: ~/.gemini
+    account_email: """ + json.dumps(email))
+PYAGY
+  fi
+  if [[ -n "${3:-}" ]]; then cat -- "$3"; fi
+}
+
 # skid owns installation, services, dependencies, shell integration and removal.
 # dev-server owns the reviewed release pair and desired yaml on the hub.
 skidbladnir_apply() {
@@ -120,7 +145,7 @@ PYDIAG
   if [[ "$platform" == devbox ]]; then
     ensure_directory "$config" 0700 || return 1
     desired_config="$(mktemp "${TMPDIR:-/tmp}/dev-server-skid-config.XXXXXX")" || return 1
-    if cat -- "$assets/config.yaml" ${android_push:+"$android_push"} >"$desired_config" &&
+    if skidbladnir_render_config "$assets" "$private" "$android_push" >"$desired_config" &&
       install_managed_file "$desired_config" "$config/config.yaml" 0600 skid.config; then
       status=0
     else

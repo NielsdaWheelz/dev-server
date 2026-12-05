@@ -24,7 +24,7 @@ ai_install_dirs() {
   ensure_directory "$home/.local" 0755 || return 1
   ensure_directory "$home/.local/bin" 0755 || return 1
   ensure_directory "$home/.local/share" 0755 || return 1
-  for account in .codex .codex-work .codex-work2 .claude; do
+  for account in .codex .codex-work .codex-work2 .claude .gemini; do
     if [[ -d "$home/$account" && ! -L "$home/$account" ]]; then
       continue
     fi
@@ -272,6 +272,10 @@ ai_install_profiles() {
   install_managed_file "$(dev_server_assets_dir)/routers/ai-native-launch" \
     "$home/.local/share/dev-server/ai-native-launch" 0755 shell.config || return 1
   ai_install_codex_profiles || return 1
+  install_managed_file "$(dev_server_assets_dir)/routers/agy" \
+    "$home/bin/agy" 0755 shell.config || return 1
+  install_managed_file "$(dev_server_assets_dir)/routers/agy-observer" \
+    "$home/.local/share/dev-server/agy-observer" 0755 shell.config || return 1
   for command in claude-work claude-work2; do
     install_managed_file "$profile" \
       "$home/bin/$command" 0755 shell.config || return 1
@@ -287,14 +291,35 @@ ai_install_instructions() {
   instructions="$(dev_server_assets_dir)/agent-instructions.md"
   for relative in \
     .codex/AGENTS.md .codex-work/AGENTS.md .codex-work2/AGENTS.md \
-    .claude/CLAUDE.md .claude-work/CLAUDE.md .claude-work2/CLAUDE.md; do
+    .claude/CLAUDE.md .claude-work/CLAUDE.md .claude-work2/CLAUDE.md .gemini/AGENTS.md; do
     account="${relative%%/*}"
     account="${account#.}"
-    case "$account" in codex | claude) account="$account-personal" ;; esac
+    case "$account" in
+    codex | claude) account="$account-personal" ;;
+    gemini)
+      account=antigravity-personal
+      # A later common-rules revision may replace only bytes we last installed.
+      ensure_directory "$instruction_home/.local/share/dev-server" 0755 >/dev/null || return 1
+      if [[ ! -d "$instruction_home/.gemini" || -L "$instruction_home/.gemini" ]]; then
+        ensure_directory "$instruction_home/.gemini" 0700 >/dev/null || return 1
+      fi
+      local receipt="$instruction_home/.local/share/dev-server/agy-rules.sha256"
+      if [[ -L "$instruction_home/$relative" ]]; then
+        render_result ACTION ai.instructions "existing agy rules are a symlink at $instruction_home/$relative"
+        return 1
+      fi
+      if [[ -e "$instruction_home/$relative" ]] &&
+        ! cmp -s "$instructions" "$instruction_home/$relative" &&
+        { [[ ! -f "$receipt" ]] || [[ "$(dev_server_sha256 "$instruction_home/$relative")" != "$(cat "$receipt")" ]]; }; then
+        render_result ACTION ai.instructions "existing agy rules differ at $instruction_home/$relative"
+        return 1
+      fi
+      ;;
+    esac
     variable="JARVIS_MEMORY_$(printf '%s' "$account" | tr '[:lower:]-' '[:upper:]_')_BEARER"
     selected="$instructions"
     temporary=''
-    if [[ -f "$instruction_home/.config/jarvis-memory/clients.env" ]] &&
+    if [[ "$account" != antigravity-personal && -f "$instruction_home/.config/jarvis-memory/clients.env" ]] &&
       grep -q "^export $variable=" "$instruction_home/.config/jarvis-memory/clients.env"; then
       temporary="$(mktemp "$(dirname "$instruction_home/$relative")/.memory-instruction.XXXXXX")" || return 1
       cat "$instructions" >"$temporary" || return 1
@@ -308,6 +333,15 @@ ai_install_instructions() {
       return 1
     fi
     [[ -z "$temporary" ]] || rm -f -- "$temporary"
+    if [[ "$account" == antigravity-personal ]]; then
+      temporary="$(mktemp "$instruction_home/.local/share/dev-server/.agy-rules.XXXXXX")" || return 1
+      if ! dev_server_sha256 "$selected" >"$temporary" ||
+        ! install_managed_file "$temporary" "$receipt" 0600 ai.instructions; then
+        rm -f -- "$temporary"
+        return 1
+      fi
+      rm -f -- "$temporary" || return 1
+    fi
   done
 }
 

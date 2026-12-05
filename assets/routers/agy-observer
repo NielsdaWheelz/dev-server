@@ -1,0 +1,133 @@
+#!/usr/bin/env python3
+"""Install/remove the observer for the local Skid profile, or render a status line."""
+import concurrent.futures
+import fcntl
+import json
+import os
+from pathlib import Path
+import shlex
+import subprocess
+import sys
+import tempfile
+
+home = Path.home()
+settings = home / ".gemini/antigravity-cli/settings.json"
+receipt = home / ".local/share/dev-server/agy-observer.json"
+skid = home / ".local/bin/skid"
+command = shlex.join([str(home / ".local/share/dev-server/agy-observer"), "render"])
+
+
+def read(path):
+    if not path.exists():
+        return {}
+    value = json.loads(path.read_bytes())
+    if not isinstance(value, dict):
+        raise ValueError()
+    return value
+
+
+def write(path, value):
+    if path.exists() and read(path) == value:
+        return
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, prefix=".agy-", delete=False) as f:
+        name = Path(f.name)
+        try:
+            json.dump(value, f, indent=2, ensure_ascii=False)
+            f.write("\n")
+            f.flush()
+            os.replace(name, path)
+        finally:
+            name.unlink(missing_ok=True)
+
+
+def observe(data):
+    try:
+        subprocess.run([skid, "agy-observe", "statusline"], input=data, stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, timeout=1, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+
+
+def render():
+    data = sys.stdin.buffer.read()
+    original = read(receipt).get("original") or {}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+        pool.submit(observe, data)
+        if original.get("command"):
+            result = subprocess.run(["/bin/sh", "-c", original["command"]], input=data)
+            return result.returncode if result.returncode >= 0 else 128 - result.returncode
+    return 0
+
+
+def configure(install):
+    if not install and not receipt.exists():
+        return
+    state = read(receipt)
+    document = read(settings)
+    current = document.get("statusLine")
+    if install:
+        if not os.access(skid, os.X_OK):
+            raise SystemExit("agy observation unavailable: skid executable missing")
+        if current is not None and (
+            not isinstance(current, dict) or current.get("enabled", True) is not True
+            or current.get("type", "command") != "command"
+            or ("command" in current and not isinstance(current["command"], str))
+        ):
+            raise SystemExit("agy observation unavailable: status line disabled or unsupported")
+        if state:
+            # A partially installed observer may still have its recorded original.
+            if current != state["original"] and (current or {}).get("command") != command:
+                raise SystemExit("agy observation conflicts with a changed status line")
+        elif (current or {}).get("command") == command:
+            raise SystemExit("agy observation conflicts with an existing observer setting")
+        else:
+            state = {"original": current}
+            write(receipt, state)
+        original = state["original"] or {}
+        status = dict(current or {})
+        status["command"] = command
+        if not original.get("command") and (current or {}).get("command") != command:
+            status["stack_with_default"] = True
+        document["statusLine"] = status
+        write(settings, document)
+        return
+    conflict = False
+    if isinstance(current, dict) and current.get("command") == command:
+        original = state["original"] or {}
+        if "command" in original:
+            current["command"] = original["command"]
+        else:
+            current.pop("command")
+        if not original.get("command") and current.get("stack_with_default") is True:
+            if "stack_with_default" in original:
+                current["stack_with_default"] = original["stack_with_default"]
+            else:
+                current.pop("stack_with_default")
+        if not current and state["original"] is None:
+            document.pop("statusLine")
+        write(settings, document)
+    elif current != state["original"]:
+        conflict = True
+    receipt.unlink(missing_ok=True)
+    if conflict:
+        print("agy observation removed; changed user settings were preserved", file=sys.stderr)
+
+
+if __name__ == "__main__":
+    try:
+        match sys.argv[1:]:
+            case ["render"]:
+                sys.exit(render())
+            case ["install" | "remove" as operation]:
+                # Fleet apply and restart can reconcile the same login at once.
+                fd = os.open(receipt.parent, os.O_RDONLY)
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX)
+                    configure(operation == "install")
+                finally:
+                    os.close(fd)
+            case _:
+                sys.exit("usage: agy-observer install|remove|render")
+    except (OSError, ValueError, KeyError, TypeError):
+        sys.exit("agy observation unavailable: could not read or update local settings")
