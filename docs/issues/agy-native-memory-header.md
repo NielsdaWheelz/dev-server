@@ -11,6 +11,9 @@ the common rules and an empty memory credential selection.
 resolve when a supported connection through bare agy and the skid launch
 delivers the selected private bearer from a protected environment, with no
 token in configuration, arguments or logs. verify startup orientation and
-revocation through that connection on the enrolled host. both real launches of this binary in a disposable home stopped at the native
-login screen before creating any conversation. the signed-in rules check needs
-an enrolled disposable home.
+revocation through that connection on the enrolled host.
+
+on the signed-in macbook, stock agy and the candidate ordinary wrapper each
+returned two exact sentences from the installed common rules with zero native
+tool calls. the disposable rules file was removed afterward. the full skid-owned
+launch and authenticated memory orientation still need their own proof.
