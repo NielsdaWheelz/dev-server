@@ -315,8 +315,8 @@ ai_install_agy_assignment_reader() {
     ensure_directory "$home/.local/share/dev-server" 0755 >/dev/null || return 1
     ensure_directory "$root" 0700 >/dev/null || return 1
     if ! (
-      [[ ! -e "$release" ]] || rm -R -- "$release" || exit 1
-      trap 'rm -R -- "$release"' EXIT
+      [[ ! -e "$release" ]] || rm -rf -- "$release" || exit 1
+      trap 'rm -rf -- "$release"' EXIT
       trap 'exit 129' HUP
       trap 'exit 130' INT
       trap 'exit 143' TERM
