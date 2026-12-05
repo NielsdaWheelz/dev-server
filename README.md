@@ -361,7 +361,7 @@ intact. funnel and foreign owned handlers refuse activation.
 
 ## agent fleet
 
-after upgrading fleet readers, the hub can advertise the optional agy profile.
+after the [installed reader checks](docs/issues/managed-session-cutover.md#native-agy-inventory-cutover) pass, the hub can advertise the optional agy profile.
 put the selected subscriber email alone in
 `~/.config/dev-server/skidbladnir-agy-fleet-account` on the hub. on each
 enrolled login put that same email in `~/.config/dev-server/skidbladnir-agy-account`.

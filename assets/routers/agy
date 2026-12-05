@@ -6,6 +6,29 @@ native="$HOME/.local/bin/agy"
   printf 'stock agy unavailable at %s\n' "$native" >&2
   exit 78
 }
+exec_stock() {
+  if [[ -n "${SKID_AGY_EXECUTABLE+x}${SKID_AGY_SHA256+x}" ]]; then
+    local actual
+    if [[ -z "${SKID_AGY_EXECUTABLE-}" || -z "${SKID_AGY_SHA256-}" ]]; then
+      echo 'incomplete skid stock agy pin' >&2
+      exit 78
+    fi
+    actual="$(cd -P -- "${native%/*}" && pwd -P)/agy"
+    [[ "$SKID_AGY_EXECUTABLE" == "$actual" ]] || { echo 'stock agy path changed' >&2; exit 78; }
+    local hash
+    if command -v sha256sum >/dev/null; then
+      hash="$(sha256sum < "$actual")"
+    else
+      hash="$(shasum -a 256 < "$actual")"
+    fi
+    [[ "${hash%% *}" == "$SKID_AGY_SHA256" ]] || { echo 'stock agy digest changed' >&2; exit 78; }
+    unset SKID_AGY_EXECUTABLE SKID_AGY_SHA256
+    exec "$actual" "$@"
+  fi
+  exec "$native" "$@"
+}
+# Remember this terminal only for its own descendant shell startup.
+export JARVIS_MEMORY_AGY_TERMINAL="${TMUX-}/${TMUX_PANE-}"
 # shellcheck disable=SC1091 # installed by ai_install_profiles.
 source "$HOME/.local/share/dev-server/memory-profile.sh"
 case "${JARVIS_MEMORY_PROFILE-unset}" in
@@ -15,10 +38,10 @@ esac
 unset GEMINI_API_KEY GOOGLE_API_KEY GOOGLE_APPLICATION_CREDENTIALS GOOGLE_GENAI_USE_VERTEXAI
 case "${1-}" in
 help|--help|-h|--version|version|mcp|models|agents|agent|plugin|plugins|update|install|changelog|remote-control|mic-serve)
-  exec "$native" "$@" ;;
+  exec_stock "$@" ;;
 acp)
   # ACP reads its own native settings and accepts different CLI flags.
-  if [[ "${2-}" == --help || "${2-}" == -h ]]; then exec "$native" "$@"; fi
+  if [[ "${2-}" == --help || "${2-}" == -h ]]; then exec_stock "$@"; fi
   python3 - "$HOME/.gemini/antigravity-cli/settings.json" <<'PYCONFIG' || exit 78
 import json, sys
 from pathlib import Path
@@ -29,7 +52,7 @@ try:
 except (OSError, ValueError):
     sys.exit("subscriber ACP requires native settings with credits disabled and personal account funding")
 PYCONFIG
-  exec "$native" "$@" ;;
+  exec_stock "$@" ;;
 esac
 # Deliberate per-session overrides must themselves exclude credit use. Never
 # expand a user settings file onto process arguments.
@@ -58,4 +81,4 @@ done
 if ((custom == 0)); then
   set -- --settings '{"useG1Credits":false,"modelProvider":""}' "$@"
 fi
-exec "$native" "$@"
+exec_stock "$@"
