@@ -382,7 +382,14 @@ stock terminal. skid reserves its first input until that process reports the
 selected subscriber and an idle conversation. its native pre-invocation hook
 checks the process, account and brief again before the model runs. staged or private gateways may set the absolute
 `SKID_AGY_RESEARCH_HELPER` and `SKID_AGY_OBSERVER_EXECUTABLE` deployment paths.
-the gateway resolves `provider-runtime-agy-assignment` on its own path. the stock runtime
+the gateway resolves `provider-runtime-agy-assignment` on its service path and
+reruns the release it recorded until the assignment settles. on the opted-in mac
+login, ai apply installs that reader from the exact provider-runtime commit in
+`assets/skidbladnir/agy-assignment-reader-pin`, a one-line data file, into
+`~/.local/share/dev-server/agy-assignment-reader/release-SHA` and links it from
+`~/bin`. repinning or opting out leaves releases in place for a parked
+assignment; remove them by hand once drained. opting out removes only the link.
+a link dev-server did not make requires action. the stock runtime
 starts a fresh conversation and asks before each permitted read. the local
 file guard denies everything outside that set. the gateway owns claim and
 callback identity. ordinary interactive agy continues to use its personal
