@@ -181,7 +181,9 @@ def open_terminal(work, native_arg, digest):
     protected = [*private, root, helper, Path(grant["skid"]), home / ".gemini/config", personal_settings]
     def paths(items):
         return " ".join("(subpath " + json.dumps(str(x.resolve())) + ")" for x in items)
+    # Stock normalizes visible user settings at startup. This child gets only its session overrides.
     policy = ("(version 1)(allow default)(deny network-outbound (remote tcp \"*:8443\"))"
+              "(deny file-read* (literal " + json.dumps(str(personal_settings.resolve())) + ") (with errno ENOENT))"
               "(deny file-read* " + paths(private) + ")(deny file-write* " + paths(protected) + ")")
     cfg = {"useG1Credits": False, "modelProvider": "", "agentMode": "", "enableTerminalSandbox": True,
            "toolPermission": "proceed-in-sandbox", "trustedWorkspaces": [str(root)],
