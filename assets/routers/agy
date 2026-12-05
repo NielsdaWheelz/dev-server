@@ -35,7 +35,7 @@ case "${JARVIS_MEMORY_PROFILE-unset}" in
 '') jarvis_memory_profile_env "$HOME" '' ;;
 *) jarvis_memory_profile_env "$HOME" antigravity-personal ;;
 esac
-unset GEMINI_API_KEY GOOGLE_API_KEY GOOGLE_APPLICATION_CREDENTIALS GOOGLE_GENAI_USE_VERTEXAI
+unset AGY_ADC_AUTH GEMINI_API_KEY GOOGLE_API_KEY GOOGLE_APPLICATION_CREDENTIALS GOOGLE_GENAI_USE_VERTEXAI GOOGLE_GEMINI_BASE_URL
 case "${1-}" in
 help|--help|-h|--version|version|mcp|models|agents|agent|plugin|plugins|update|install|changelog|remote-control|mic-serve)
   exec_stock "$@" ;;

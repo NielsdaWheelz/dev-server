@@ -17,14 +17,18 @@ the requested path ceiling independently of an interactive approval.
 the mac process sandbox denied the fixture credentials file both to a direct
 read and to a descendant shell. stock's own sandboxed `run_command` then
 failed to start inside it. hold terminal-required grants. the native file
-test established the named permit and denial. an arbitrary caller-supplied
-corpus also needs a host-enforced allowlist over the resolved files. a deny
-rule for the credential directory alone leaves that requirement open.
+test established the named permit and denial. the dev-server research helper accepts the caller's file bytes, verifies their
+digests and prepares a private, read-only workspace. its project pre-tool hook
+admits only a resolved file in the frozen corpus. every other tool request
+gets a hard denial, including the implicit task manager. an explicit native
+allow for a third harmless file could not override this guard. the gateway
+still owns claim admission and durable delivery.
 
-close after the normal child launcher proves its effective inventory and corpus
-before assignment submission, a real permitted read parks for its own approval,
-and out-of-scope paths and ungranted services remain inaccessible after approval
-and reconnect. retain the original conversation, exact final bytes and native
+the dev-server prepare/launch path already completed two separately approved
+file reads and denied a third. close after the skid-owned child repeats
+that journey through desktop and android, after reconnect, with durable
+assignment identity. shell-required research stays unsupported until a
+separate host boundary qualifies. retain the original conversation, exact final bytes and native
 tool receipts. [native tools](https://antigravity.google/docs/subagents/) ·
 [permissions](https://antigravity.google/docs/permissions/) ·
 [terminal sandbox](https://antigravity.google/docs/sandbox/?tab=cli)

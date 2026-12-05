@@ -371,6 +371,17 @@ reapply to restore the prior status line. tool permission hooks await separate
 qualification alongside user-owned policies.
 the two files let the hub advertise an account without enrolling itself.
 
+on the qualified mac login, skid can prepare file-only research through
+`~/.local/share/dev-server/agy-research prepare WORK`. the gateway supplies
+the frozen input uuid, caller approval for native conversation task control and
+an array of single filenames, byte digests and base64 file contents. the helper
+stages those bytes under `WORK/research/corpus`. the separate `launch WORK
+NATIVE SHA256` operation reads the exact brief from stdin. the stock runtime
+starts a fresh conversation and asks before each permitted read. the local
+file guard denies everything outside that set. the gateway owns claim and
+callback identity. ordinary interactive agy continues to use its personal
+configuration. [qualification and remaining scope](docs/issues/agy-native-research-scope.md)
+
 the [fleet yaml](assets/skidbladnir/config.yaml) declares each coding profile's
 exact alias, provider and account home. ordinary host apply installs the signed skid release and its managed-session runtime. the native tools use the declared accounts. stage the yaml before upgrading an
 existing hub under the [cutover runbook](docs/managed-session-cutover.md).

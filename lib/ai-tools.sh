@@ -276,6 +276,8 @@ ai_install_profiles() {
     "$home/bin/agy" 0755 shell.config || return 1
   install_managed_file "$(dev_server_assets_dir)/routers/agy-observer" \
     "$home/.local/share/dev-server/agy-observer" 0755 shell.config || return 1
+  install_managed_file "$(dev_server_assets_dir)/routers/agy-research" \
+    "$home/.local/share/dev-server/agy-research" 0755 shell.config || return 1
   for command in claude-work claude-work2; do
     install_managed_file "$profile" \
       "$home/bin/$command" 0755 shell.config || return 1

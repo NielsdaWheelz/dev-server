@@ -63,6 +63,7 @@
     - ai-native-launch
     - agy
     - agy-observer
+    - agy-research
 
 - name: Install exact claude status line script
   ansible.builtin.copy:
