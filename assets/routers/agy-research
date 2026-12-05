@@ -12,6 +12,7 @@ import tempfile
 import uuid
 
 STOCK_SHA256 = "da2e790b0ee453a3ad5f2325afacc88d9fc1ff3136e377113ab2edaf15c3edb5"
+TERMINATE = {"terminationBehavior": "terminate"}
 DENY = {"decision": "deny", "reason": "outside the sealed research grant"}
 PRIMARY = """---
 name: skid-file-research
@@ -51,7 +52,9 @@ def policy_files(work):
     command = {"type": "command", "command": cmd}
     pre = {"matcher": "*", "hooks": [{"type": "command", "command": guarded}]}
     post = {"matcher": "read_file", "hooks": [command]}
+    invoke = shlex.join([str(helper), "invoke", str(work)]) + " || printf '%s\\n' " + shlex.quote(json.dumps(TERMINATE))
     hooks = {"enabled": True, "SessionStart": [command], "PreToolUse": [pre],
+             "PreInvocation": [{"type": "command", "command": invoke}],
              "PostToolUse": [post], "Stop": [command]}
     return {".agents/agents/skid-file-research.md": PRIMARY, ".agents/mcp_config.json": '{"mcpServers":{}}',
             ".agents/hooks.json": json.dumps({"skid-research": hooks})}
@@ -97,12 +100,14 @@ def prepare(work):
                 raise ValueError("assignment workspace already has a different grant") from None
 
 
-def hook(work):
+def hook(work, invocation=False):
     # Return an explicit denial even when the callback or admission record is malformed.
     event = json.load(sys.stdin)
     root = work / "research"
     grant = json.loads((root / ".grant.json").read_bytes())
     kind = event.get("hookEventName")
+    if invocation and (kind != "PreInvocation" or event.get("cwd") != str(root) or event.get("workspacePaths") != [str(root)]):
+        return TERMINATE
     if event.get("cwd") != str(root) or event.get("workspacePaths") != [str(root)]:
         return DENY if kind == "PreToolUse" else {}
     if kind in ("PreToolUse", "PostToolUse"):
@@ -116,12 +121,14 @@ def hook(work):
                 or target.name not in grant["files"] or target.resolve(strict=True) != target
                 or set(args) - {"Path", "StartLine", "EndLine", "ByteOffset"}):
             return DENY if kind == "PreToolUse" else {}
-    elif kind not in ("SessionStart", "Stop"):
+    elif kind not in ("SessionStart", "Stop", "PreInvocation"):
         return {}
     # Skid owns the lifecycle receipt. Only local file admission can permit a read.
     recorded = subprocess.run([grant["skid"], "agy-observe", "assignment", work.name],
                               input=json.dumps(event).encode(), stdout=subprocess.DEVNULL,
                               stderr=subprocess.DEVNULL, timeout=2, check=False)
+    if kind == "PreInvocation":
+        return {} if invocation and recorded.returncode == 0 else TERMINATE
     if kind == "PreToolUse":
         return {"decision": "allow"} if recorded.returncode == 0 else DENY
     return {}
@@ -158,19 +165,16 @@ def checked_grant(work):
     return root, grant, personal_settings
 
 
-def launch(work, native_arg, digest):
+def open_terminal(work, native_arg, digest):
     native = checked_native()
     if Path(native_arg) != native or digest != STOCK_SHA256:
         raise ValueError("stock agy changed since preflight")
     root, grant, personal_settings = checked_grant(work)
-    brief = sys.stdin.buffer.read().decode()
-    if not brief.strip() or "\x00" in brief:
-        raise ValueError("invalid research brief")
     env = {key: os.environ[key] for key in ("HOME", "USER", "LOGNAME", "LANG", "TERM", "COLORTERM", "TMPDIR",
            "TMUX", "TMUX_PANE", "__CF_USER_TEXT_ENCODING") if key in os.environ}
     env.update(SHELL="/bin/sh", PATH="/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin", JARVIS_MEMORY_PROFILE="")
     private = [home / ".config/jarvis-memory",
-               *(home / ".gemini/config" / name for name in ("agents", "skills", "plugins", "rules", "hooks.json",
+               *(home / ".gemini/config" / name for name in ("agents", "skills", "plugins", "rules", "config.json", "hooks.json",
                  "mcp_config.json", "AGENTS.md", "GEMINI.md")),
                home / ".gemini/AGENTS.md", home / ".gemini/GEMINI.md", home / ".gemini/skills",
                home / ".gemini/antigravity-cli/skills", home / ".gemini/antigravity-cli/plugins"]
@@ -186,8 +190,7 @@ def launch(work, native_arg, digest):
                           "command": shlex.join([grant["skid"], "agy-observe", "statusline", work.name])}}
     os.chdir(root)
     os.execve("/usr/bin/sandbox-exec", ["sandbox-exec", "-p", policy, str(native), "--sandbox",
-              "--agent", "skid-file-research", "--settings", json.dumps(cfg),
-              "--prompt-interactive", brief], env)
+              "--agent", "skid-file-research", "--settings", json.dumps(cfg)], env)
 
 
 if __name__ == "__main__":
@@ -196,17 +199,19 @@ if __name__ == "__main__":
         work = checked_work(work)
         if operation == "prepare" and not args:
             prepare(work)
-        elif operation == "hook" and not args:
-            print(json.dumps(hook(work)))
+        elif operation in ("hook", "invoke") and not args:
+            print(json.dumps(hook(work, invocation=operation == "invoke")))
         elif operation == "check" and not args:
             checked_grant(work)
             print(checked_native(), STOCK_SHA256, sep="\n")
-        elif operation == "launch" and len(args) == 2:
-            launch(work, args[0], args[1])
+        elif operation == "open" and len(args) == 2:
+            open_terminal(work, args[0], args[1])
         else:
             raise ValueError("invalid research operation")
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
-        if sys.argv[1:2] == ["hook"]:
+        if sys.argv[1:2] == ["invoke"]:
+            print(json.dumps(TERMINATE))
+        elif sys.argv[1:2] == ["hook"]:
             print(json.dumps(DENY))
         else:
             sys.exit(f"research assignment unavailable: {exc}")

@@ -377,8 +377,10 @@ the frozen input uuid, caller approval for native conversation task control and
 an array of single filenames, byte digests and base64 file contents. the helper
 stages those bytes under `WORK/research/corpus`. `check WORK` verifies the
 corpus, policy and subscriber configuration and returns the pinned stock path
-and digest. `launch WORK NATIVE SHA256` rechecks them and reads the exact
-brief from stdin. staged or private gateways may set the absolute
+and digest. `open WORK NATIVE SHA256` rechecks them and opens an empty
+stock terminal. skid reserves its first input until that process reports the
+selected subscriber and an idle conversation. its native pre-invocation hook
+checks the process, account and brief again before the model runs. staged or private gateways may set the absolute
 `SKID_AGY_RESEARCH_HELPER` and `SKID_AGY_OBSERVER_EXECUTABLE` deployment paths.
 the gateway resolves `provider-runtime-agy-assignment` on its own path. the stock runtime
 starts a fresh conversation and asks before each permitted read. the local

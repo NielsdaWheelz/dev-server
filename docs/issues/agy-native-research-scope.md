@@ -24,8 +24,9 @@ gets a hard denial, including the implicit task manager. an explicit native
 allow for a third harmless file could not override this guard. the gateway
 still owns claim admission and durable delivery.
 
-the dev-server prepare/launch path already completed two separately approved
-file reads and denied a third. close after the skid-owned child repeats
+the original native dispatch completed two separately approved file reads
+and denied a third. current dispatch opens an empty terminal and verifies its
+signed-in subscriber before submitting the brief. close after the skid-owned child repeats
 that journey through desktop and android, after reconnect, with durable
 assignment identity. shell-required research stays unsupported until a
 separate host boundary qualifies. retain the original conversation, exact final bytes and native
