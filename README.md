@@ -375,8 +375,12 @@ on the qualified mac login, skid can prepare file-only research through
 `~/.local/share/dev-server/agy-research prepare WORK`. the gateway supplies
 the frozen input uuid, caller approval for native conversation task control and
 an array of single filenames, byte digests and base64 file contents. the helper
-stages those bytes under `WORK/research/corpus`. the separate `launch WORK
-NATIVE SHA256` operation reads the exact brief from stdin. the stock runtime
+stages those bytes under `WORK/research/corpus`. `check WORK` verifies the
+corpus, policy and subscriber configuration and returns the pinned stock path
+and digest. `launch WORK NATIVE SHA256` rechecks them and reads the exact
+brief from stdin. staged or private gateways may set the absolute
+`SKID_AGY_RESEARCH_HELPER` and `SKID_AGY_OBSERVER_EXECUTABLE` deployment paths.
+the gateway resolves `provider-runtime-agy-assignment` on its own path. the stock runtime
 starts a fresh conversation and asks before each permitted read. the local
 file guard denies everything outside that set. the gateway owns claim and
 callback identity. ordinary interactive agy continues to use its personal

@@ -127,19 +127,17 @@ def hook(work):
     return {}
 
 
-def launch(work, native_arg, digest, options):
+def checked_native():
+    native = (home / ".local/bin/agy").resolve(strict=True)
+    if (sys.platform != "darwin" or not native.is_file() or not os.access(native, os.X_OK)
+            or hashlib.sha256(native.read_bytes()).hexdigest() != STOCK_SHA256):
+        raise ValueError("unqualified stock agy executable")
+    return native
+
+
+def checked_grant(work):
     root = work / "research"
     grant = json.loads((root / ".grant.json").read_bytes())
-    native = Path(native_arg)
-    if (sys.platform != "darwin" or digest != STOCK_SHA256
-            or native != (home / ".local/bin/agy").resolve(strict=True)
-            or hashlib.sha256(native.read_bytes()).hexdigest() != digest):
-        raise ValueError("unqualified stock agy executable")
-    if len(options) % 2 or len(set(options[::2])) != len(options[::2]):
-        raise ValueError("invalid research options")
-    for key, value in zip(options[::2], options[1::2]):
-        if key not in ("--model", "--effort") or not value or value.startswith("-"):
-            raise ValueError("invalid research option")
     if grant["inputId"] != work.name or grant["ownConversationTaskControl"] is not True:
         raise ValueError("unmapped research grant")
     expected_policy = policy_files(work)
@@ -157,6 +155,14 @@ def launch(work, native_arg, digest, options):
         path = root / "corpus" / name
         if path.resolve(strict=True) != path or hashlib.sha256(path.read_bytes()).hexdigest() != expected:
             raise ValueError("research corpus changed")
+    return root, grant, personal_settings
+
+
+def launch(work, native_arg, digest):
+    native = checked_native()
+    if Path(native_arg) != native or digest != STOCK_SHA256:
+        raise ValueError("stock agy changed since preflight")
+    root, grant, personal_settings = checked_grant(work)
     brief = sys.stdin.buffer.read().decode()
     if not brief.strip() or "\x00" in brief:
         raise ValueError("invalid research brief")
@@ -177,10 +183,10 @@ def launch(work, native_arg, digest, options):
            "toolPermission": "proceed-in-sandbox", "trustedWorkspaces": [str(root)],
            "permissions": {"ask": ["read_file(*)"], "deny": ["command(*)", "mcp(*)", "write_file(*)", "read_url(*)"]},
            "statusLine": {"enabled": True, "type": "command", "stack_with_default": True,
-                          "command": shlex.join([grant["skid"], "agy-observe", "statusline"])}}
+                          "command": shlex.join([grant["skid"], "agy-observe", "statusline", work.name])}}
     os.chdir(root)
     os.execve("/usr/bin/sandbox-exec", ["sandbox-exec", "-p", policy, str(native), "--sandbox",
-              "--agent", "skid-file-research", "--settings", json.dumps(cfg), *options,
+              "--agent", "skid-file-research", "--settings", json.dumps(cfg),
               "--prompt-interactive", brief], env)
 
 
@@ -192,8 +198,11 @@ if __name__ == "__main__":
             prepare(work)
         elif operation == "hook" and not args:
             print(json.dumps(hook(work)))
-        elif operation == "launch" and len(args) >= 2:
-            launch(work, args[0], args[1], args[2:])
+        elif operation == "check" and not args:
+            checked_grant(work)
+            print(checked_native(), STOCK_SHA256, sep="\n")
+        elif operation == "launch" and len(args) == 2:
+            launch(work, args[0], args[1])
         else:
             raise ValueError("invalid research operation")
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
