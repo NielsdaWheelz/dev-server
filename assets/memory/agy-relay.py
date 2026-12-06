@@ -30,7 +30,7 @@ async def relay() -> None:
         async with stdio_server() as (incoming, outgoing), streamable_http_client(
             origin + "/v1/mcp", http_client=client
         ) as (replies, requests):
-            async with anyio.create_task_group() as group:
+            async with incoming, outgoing, anyio.create_task_group() as group:
                 async def forward(source, target):
                     async for message in source:
                         if isinstance(message, Exception):
