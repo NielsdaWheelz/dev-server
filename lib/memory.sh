@@ -21,7 +21,7 @@ memory_install() {
 _memory_install() (
   local platform="$1" machine="$2" bundle="$3" owner_home base config stage repository revision release
   local launcher unit service desired state candidate target previous='' uv new_release=''
-  local changed=0 mode
+  local changed=0 mode clients profile_status=0
   [[ -d "$bundle" ]] || {
     render_result ACTION memory 'render and supply the private memory bundle before activation'
     return 2
@@ -90,11 +90,38 @@ PY
   "$release/.venv/bin/python" "$(dev_server_assets_dir)/memory/profile-config.py" \
     "$bundle/profiles.json" "$bundle/collector.json" "$owner_home" \
     "$stage/profiles" >"$stage/profile-paths" || return 1
+  # A verified release can now be referenced by a native client's launcher.
+  new_release=''
   while IFS=$'\t' read -r candidate target; do
     [[ -n "$candidate" ]] || continue
-    install_managed_file "$candidate" "$target" 0600 memory.profiles || return 1
+    case "$target" in
+    "$owner_home/.gemini/config/mcp_config.json" | "$config/agy-launch" | "$config/agy-relay.py")
+      [[ ! -f "$stage/profiles/agy-action" ]] || continue
+      if ! (
+        mode=0600
+        if [[ "$target" == "$owner_home/.gemini/config/mcp_config.json" ]]; then
+          [[ -d "${target%/*}" ]] || (umask 077 && mkdir -p -- "${target%/*}") || exit 1
+          if [[ -f "$target" ]]; then mode="$(file_mode "$target")" || exit 1; fi
+        fi
+        install_managed_file "$candidate" "$target" "$mode" memory.profiles
+      ); then
+        touch "$stage/profiles/agy-action" || return 1
+      fi
+      ;;
+    *) install_managed_file "$candidate" "$target" 0600 memory.profiles || return 1 ;;
+    esac
   done <"$stage/profile-paths"
-  install_managed_file "$bundle/clients.env" "$config/clients.env" 0600 memory.profiles || return 1
+  clients="$bundle/clients.env"
+  if [[ -f "$stage/profiles/agy-action" || ! -f "$stage/profiles/agy-connected" ]]; then
+    rm -f -- "$config/agy-launch" "$config/agy-relay.py" || return 1
+    awk '!/^export JARVIS_MEMORY_ANTIGRAVITY_PERSONAL_BEARER=/' "$clients" >"$stage/clients.env" || return 1
+    clients="$stage/clients.env"
+  fi
+  if [[ -f "$stage/profiles/agy-action" ]]; then
+    render_result ACTION memory.agy 'memory disconnected; inspect the local agy MCP registry and its jarvis-memory entry'
+    profile_status=2
+  fi
+  install_managed_file "$clients" "$config/clients.env" 0600 memory.profiles || return 1
   ai_install_instructions || return 1
   launcher="$base/collector-launch"
   python3 - "$release" "$config" >"$stage/launcher" <<'PY' || return 1
@@ -145,12 +172,6 @@ EOF
   state="$(dev_server_service_state "$platform" "$service")" || return 1
   if ((changed)) || ! dev_server_active_sha_matches memory.collector "$desired" || [[ "$state" != active ]]; then
     dev_server_stop_service "$platform" "$service" || return 1
-    for candidate in "$base"/release-*; do
-      [[ "${candidate##*/}" =~ ^release-[0-9a-f]{40}$ ]] || continue
-      [[ "$candidate" == "$release" || "${candidate##*/}" == "$previous" ]] && continue
-      [[ ! -d "$candidate" ]] || rm -R -- "$candidate" || return 1
-    done
-    new_release=''
     install_managed_file "$bundle/collector.json" "$config/collector.json" 0600 memory.collector || return 1
     install_managed_file "$bundle/collector.env" "$config/collector.env" 0600 memory.collector || return 1
     install_managed_file "$stage/launcher" "$launcher" 0755 memory.collector || return 1
@@ -185,12 +206,36 @@ except (httpx.HTTPError, ValueError, KeyError, AssertionError):
 PY
   ); then
     render_result DEFERRED memory.collector 'collector started; authenticated private endpoint verification remains pending'
-    return 0
+    return "$profile_status"
   fi
   [[ "$(dev_server_service_state "$platform" "$service")" == active ]] || return 1
   dev_server_record_active_sha memory.collector "$desired" || return 1
   dev_server_atomic_symlink "$base/current" "release-$revision" || return 1
-  if [[ -n "$previous" && "$previous" != "release-$revision" ]]; then
-    rm -R -- "${base:?}/$previous" || return 1
-  fi
+  # A connected agy relay holds a shared lock on its interpreter environment.
+  python3 - "$base" "$release" <<'PY_PRUNE' || return 1
+import fcntl
+import os
+import re
+import shutil
+import sys
+from pathlib import Path
+
+base, current = map(Path, sys.argv[1:])
+for release in base.glob("release-*"):
+    if release == current or not re.fullmatch(r"release-[0-9a-f]{40}", release.name):
+        continue
+    directory = release / ".venv"
+    if not directory.is_dir():
+        continue
+    fd = os.open(directory, os.O_RDONLY)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            continue
+        shutil.rmtree(release)
+    finally:
+        os.close(fd)
+PY_PRUNE
+  return "$profile_status"
 )

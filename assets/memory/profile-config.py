@@ -3,6 +3,7 @@
 
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -11,45 +12,90 @@ import tomllib
 from pathlib import Path
 
 from jarvis.collector import CollectorConfig
-from universal_memory.types import Lane
+
+
+def unique_members(pairs):
+    value = dict(pairs)
+    if len(value) != len(pairs):
+        raise ValueError("duplicate JSON member")
+    return value
+
+
+def member_spans(text: str, opening: int) -> dict[str, tuple[int, int, int]]:
+    """Locate keys and values in a validated object without reprinting foreign JSON."""
+    decoder = json.JSONDecoder()
+    spans = {}
+    cursor = opening + 1
+    while True:
+        while text[cursor].isspace():
+            cursor += 1
+        if text[cursor] == "}":
+            return spans
+        start = cursor
+        key, cursor = decoder.raw_decode(text, cursor)
+        cursor = text.index(":", cursor) + 1
+        while text[cursor].isspace():
+            cursor += 1
+        _, end = decoder.raw_decode(text, cursor)
+        spans[key] = start, cursor, end
+        cursor = end
+        while text[cursor].isspace():
+            cursor += 1
+        if text[cursor] == ",":
+            cursor += 1
 
 
 def agy_memory(owner_home: Path, output: Path, connect: bool) -> None:
     target = owner_home / ".gemini/config/mcp_config.json"
-    relay = owner_home / ".config/jarvis-memory/agy-relay.py"
-    desired = {
-        "command": str(owner_home / ".local/share/jarvis-memory/current/.venv/bin/python"),
-        "args": ["-I", "-B", str(relay)],
-    }
-    if not target.exists() and not connect:
+    config = owner_home / ".config/jarvis-memory"
+    relay = config / "agy-relay.py"
+    launcher = config / "agy-launch"
+    desired = {"command": "/bin/sh", "args": [str(launcher)]}
+    if not connect and not target.exists() and not relay.exists():
         return
     if target.is_symlink():
-        if connect:
-            raise ValueError("symlinked agy configuration")
-        return
-    raw = target.read_bytes() if target.exists() else b""
-    try:
-        document = json.loads(raw) if raw else {}
-        servers = document.get("mcpServers", {})
-        current = servers.get("jarvis-memory")
-    except (ValueError, AttributeError):
-        if connect:
-            raise ValueError("invalid agy MCP configuration") from None
+        raise ValueError("symlinked agy registry")
+    raw = target.read_bytes().decode("utf-8") if target.exists() else ""
+    text = raw if raw.strip() else "{}\n"
+    document = json.loads(text, object_pairs_hook=unique_members)
+    if not isinstance(document, dict) or not isinstance(document.get("mcpServers", {}), dict):
+        raise ValueError("invalid agy registry")
+    servers = document.get("mcpServers", {})
+    name = "jarvis-memory"
+    if name in servers and servers[name] != desired:
+        if connect or relay.exists():
+            raise ValueError("foreign agy memory entry")
         return
     if connect:
-        if "jarvis-memory" in servers and current != desired:
-            raise SystemExit("agy memory server conflicts with an existing jarvis-memory entry")
+        launch = output / "agy-launch"
+        launch.write_text("exec " + shlex.join([sys.executable, "-I", "-B", str(relay)]) + '\n')
+        print(str(launch) + "\t" + str(launcher))
         print(str(Path(__file__).with_name("agy-relay.py")) + "\t" + str(relay))
-        if current == desired:
-            return
-        document.setdefault("mcpServers", {})["jarvis-memory"] = desired
+        (output / "agy-connected").touch()
+    if connect == (name in servers):
+        return
+
+    opening = text.index("{")
+    root = member_spans(text, opening)
+    if "mcpServers" in root:
+        opening = root["mcpServers"][1]
+    if connect:
+        key, value = (name, desired) if "mcpServers" in root else ("mcpServers", {name: desired})
+        addition = json.dumps(key) + ":" + json.dumps(value, separators=(",", ":"))
+        if servers or ("mcpServers" not in root and document):
+            addition += ","
+        text = text[:opening + 1] + addition + text[opening + 1:]
     else:
-        if current != desired:
-            return
-        del servers["jarvis-memory"]
+        entries = member_spans(text, opening)
+        start, _, end = entries[name]
+        following = text[end:].lstrip()
+        if following.startswith(","):
+            end = text.index(",", end) + 1
+        elif len(entries) > 1:
+            start = text.rindex(",", opening, start)
+        text = text[:start] + text[end:]
     candidate = output / "antigravity-personal"
-    candidate.write_text(json.dumps(document, indent=2, ensure_ascii=False) + "\n")
-    candidate.chmod(0o600)
+    candidate.write_bytes(text.encode("utf-8"))
     print(str(candidate) + "\t" + str(target))
 
 
@@ -86,10 +132,12 @@ def main() -> None:
         ):
             raise ValueError("invalid owned native profile mapping")
         if provider == "antigravity":
-            Lane.model_validate({"machine": collector.machine, "account": account, "provider": provider})
             agy_connect = profile["connect"]
     output.mkdir(mode=0o700, parents=True, exist_ok=True)
-    agy_memory(owner_home, output, agy_connect)
+    try:
+        agy_memory(owner_home, output, agy_connect)
+    except (OSError, ValueError):
+        (output / "agy-action").touch()
     for profile in profiles:
         root = Path(profile["state_root"])
         provider = profile["provider"]
