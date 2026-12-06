@@ -380,7 +380,7 @@ ai_install_instructions() {
     variable="JARVIS_MEMORY_$(printf '%s' "$account" | tr '[:lower:]-' '[:upper:]_')_BEARER"
     selected="$instructions"
     temporary=''
-    if [[ "$account" != antigravity-personal && -f "$instruction_home/.config/jarvis-memory/clients.env" ]] &&
+    if [[ -f "$instruction_home/.config/jarvis-memory/clients.env" ]] &&
       grep -q "^export $variable=" "$instruction_home/.config/jarvis-memory/clients.env"; then
       temporary="$(mktemp "$(dirname "$instruction_home/$relative")/.memory-instruction.XXXXXX")" || return 1
       cat "$instructions" >"$temporary" || return 1
@@ -396,7 +396,7 @@ ai_install_instructions() {
     [[ -z "$temporary" ]] || rm -f -- "$temporary"
     if [[ "$account" == antigravity-personal ]]; then
       temporary="$(mktemp "$instruction_home/.local/share/dev-server/.agy-rules.XXXXXX")" || return 1
-      if ! dev_server_sha256 "$selected" >"$temporary" ||
+      if ! dev_server_sha256 "$instruction_home/$relative" >"$temporary" ||
         ! install_managed_file "$temporary" "$receipt" 0600 ai.instructions; then
         rm -f -- "$temporary"
         return 1
