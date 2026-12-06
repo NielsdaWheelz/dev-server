@@ -8,4 +8,6 @@ close this issue after the skid release pipeline publishes the signed gateway fo
 
 adding one agy profile to the hub affects every inventory reader, including hosts that never enroll an agy account. the released host validator rejects the provider and the released jarvis reader rejects the fleet response. leave `~/.config/dev-server/skidbladnir-agy-fleet-account` absent through staging.
 
+first verify that a clean installer can fetch the pinned jarvis collector, provider-runtime and kernel revisions from their declared origins. private qualification used local candidate sources.
+
 before creating that marker, record the running revision of every active gateway, desktop, android and jarvis inventory reader. submit the candidate inventory with agy and an existing provider to each reader. both rows must remain visible with the correct available operations. an offline member must upgrade and pass this check before rejoining the fleet. record the actual results with the fleet release evidence. a local worktree or a tested parser alone does not establish installed compatibility.

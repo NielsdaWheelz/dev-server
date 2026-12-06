@@ -309,7 +309,7 @@ grant from the private collector bundle. disconnect removes the owned entry,
 launcher, relay and local grant. updating the collector keeps the interpreter
 used by a running relay until it exits and the next successful apply runs.
 a conflicting registry leaves the agy connection pending while the collector
-and other profiles continue. [qualification](docs/issues/agy-native-memory-header.md).
+and other profiles continue.
 
 claude maintenance is deferred because its native updater can return success
 after launcher activation fails. preserve bootstrap/adoption until the
