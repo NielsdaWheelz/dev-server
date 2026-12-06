@@ -392,8 +392,11 @@ assignment; remove them by hand once drained. opting out removes only the link.
 a link dev-server did not make requires action. the stock runtime
 starts a fresh conversation and asks before each permitted read. the local
 file guard denies everything outside that set. the gateway owns claim and
-callback identity. ordinary interactive agy continues to use its personal
-configuration. [qualification and remaining scope](docs/issues/agy-native-research-scope.md)
+callback identity. the mac desktop and physical android client can open the same
+file prompt. after the parent acknowledges the exact answer, skid removes the
+private work files and keeps the native conversation. assignments that require
+shell access are outside the qualified grant. ordinary interactive agy uses
+the account’s personal configuration.
 
 the [fleet yaml](assets/skidbladnir/config.yaml) declares each coding profile's
 exact alias, provider and account home. ordinary host apply installs the signed skid release and its managed-session runtime. the native tools use the declared accounts. stage the yaml before upgrading an
