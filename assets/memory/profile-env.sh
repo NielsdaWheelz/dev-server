@@ -15,8 +15,13 @@ jarvis_memory_profile_env() {
   claude-personal) _jarvis_memory_variable=JARVIS_MEMORY_CLAUDE_PERSONAL_BEARER ;;
   claude-work) _jarvis_memory_variable=JARVIS_MEMORY_CLAUDE_WORK_BEARER ;;
   claude-work2) _jarvis_memory_variable=JARVIS_MEMORY_CLAUDE_WORK2_BEARER ;;
-  # Only the private stdio relay receives agy's bearer. Other tools see the selection only.
-  antigravity-personal) export JARVIS_MEMORY_PROFILE=antigravity-personal; return 0 ;;
+  antigravity-personal)
+    export JARVIS_MEMORY_PROFILE=''
+    # Reconciliation removes both helpers on disconnect or a conflicting registry.
+    if [ -f "$1/.config/jarvis-memory/agy-launch" ] && [ -f "$1/.config/jarvis-memory/agy-relay.py" ]; then
+      export JARVIS_MEMORY_PROFILE=antigravity-personal
+    fi
+    return 0 ;;
   '') export JARVIS_MEMORY_PROFILE=''; return 0 ;;
   *) return 64 ;;
   esac
