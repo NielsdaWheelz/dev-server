@@ -1,12 +1,22 @@
 """Bridge the selected ordinary agy profile's stdio to its declared Jarvis MCP."""
 
 import asyncio
+import fcntl
 import json
 import logging
 import os
 import re
 import sys
 from pathlib import Path
+
+# The installer prunes unused immutable releases. Keep this interpreter's
+# packages available for lazy imports until this process exits.
+if __name__ == "__main__":
+    try:
+        release_fd = os.open(sys.prefix, os.O_RDONLY | os.O_DIRECTORY)
+        fcntl.flock(release_fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    except OSError:
+        sys.exit("the selected Jarvis memory release is unavailable")
 
 import anyio
 import httpx2
@@ -21,8 +31,11 @@ from mcp.shared.inbound import (
     NAME_BEARING_METHODS,
     encode_header_value,
 )
-from mcp.shared.message import ClientMessageMetadata
-from mcp_types import JSONRPCError, JSONRPCRequest, JSONRPCResponse, PROTOCOL_VERSION_META_KEY
+from mcp.shared.message import ClientMessageMetadata, SessionMessage
+from mcp_types import (
+    ErrorData, INTERNAL_ERROR, INVALID_PARAMS, JSONRPCError, JSONRPCRequest,
+    JSONRPCResponse, PARSE_ERROR, PROTOCOL_VERSION_META_KEY,
+)
 from universal_memory.policy import BODY_BYTES
 
 
@@ -43,6 +56,14 @@ class MemoryHTTPClient(httpx2.AsyncClient):
             return httpx2.Response(503, request=request)
 
 
+def error_reply(request_id, code, text):
+    return SessionMessage(JSONRPCError(jsonrpc="2.0", id=request_id, error=ErrorData(code=code, message=text)))
+
+
+def header_token(value):
+    return isinstance(value, str) and re.fullmatch(r"[!-~]+", value) is not None
+
+
 async def relay() -> None:
     if len(sys.argv) != 1 or os.environ.get("JARVIS_MEMORY_PROFILE") != "antigravity-personal":
         raise ValueError("profile unavailable")
@@ -60,6 +81,15 @@ async def relay() -> None:
     pipe, _ = await asyncio.get_running_loop().connect_read_pipe(
         lambda: asyncio.StreamReaderProtocol(reader), sys.stdin.buffer,
     )
+    async def lines():
+        # The pinned MCP stdio reader consumes an async iterator of UTF-8 text.
+        async for line in reader:
+            try:
+                yield line.decode("utf-8")
+            except UnicodeDecodeError:
+                yield ""  # The stdio parser reports a single malformed frame.
+
+    undelivered = False
     try:
         async with (
             MemoryHTTPClient(
@@ -67,8 +97,8 @@ async def relay() -> None:
                 trust_env=False,
                 timeout=httpx2.Timeout(10, read=300),
             ) as client,
-            stdio_server(stdin=reader) as (incoming, outgoing),
-            streamable_http_client(origin + "/v1/mcp", http_client=client) as (replies, requests),
+            stdio_server(stdin=lines()) as (incoming, outgoing),
+            streamable_http_client(origin + "/v1/mcp/", http_client=client) as (replies, requests),
             incoming, outgoing, anyio.create_task_group() as group,
         ):
             initializing = None
@@ -78,14 +108,13 @@ async def relay() -> None:
             drained = anyio.Event()
 
             async def from_native():
-                nonlocal initializing, negotiated, input_closed
+                nonlocal initializing, negotiated, input_closed, undelivered
                 async for frame in incoming:
                     if isinstance(frame, Exception):
-                        raise frame
+                        await outgoing.send(error_reply(None, PARSE_ERROR, "invalid native MCP frame"))
+                        continue
                     msg = frame.message
                     headers = {}
-                    if isinstance(msg, JSONRPCRequest):
-                        pending.add(msg.id)
                     if isinstance(msg, JSONRPCRequest) and msg.method == "initialize":
                         initializing, negotiated = msg.id, None
                     elif isinstance(msg, JSONRPCRequest):
@@ -94,7 +123,10 @@ async def relay() -> None:
                         params = msg.params or {}
                         meta = params.get("_meta")
                         version = meta.get(PROTOCOL_VERSION_META_KEY) if isinstance(meta, dict) else None
-                        if isinstance(version, str):
+                        if isinstance(meta, dict) and PROTOCOL_VERSION_META_KEY in meta:
+                            if not header_token(version) or not header_token(msg.method):
+                                await outgoing.send(error_reply(msg.id, INVALID_PARAMS, "invalid MCP routing metadata"))
+                                continue
                             headers[MCP_PROTOCOL_VERSION_HEADER] = version
                             headers[MCP_METHOD_HEADER] = msg.method
                             name = params.get(NAME_BEARING_METHODS.get(msg.method))
@@ -102,6 +134,8 @@ async def relay() -> None:
                                 headers[MCP_NAME_HEADER] = encode_header_value(name)
                     if negotiated is not None:
                         headers.setdefault(MCP_PROTOCOL_VERSION_HEADER, negotiated)
+                    if isinstance(msg, JSONRPCRequest):
+                        pending.add(msg.id)
                     frame.metadata = ClientMessageMetadata(headers=headers)
                     await requests.send(frame)
                 input_closed = True
@@ -109,6 +143,7 @@ async def relay() -> None:
                     # A pipe can close its input while still reading the last reply.
                     with anyio.move_on_after(PROCESS_TERMINATION_TIMEOUT):
                         await drained.wait()
+                    undelivered = bool(pending)
                 group.cancel_scope.cancel()
 
             async def to_native():
@@ -120,6 +155,9 @@ async def relay() -> None:
                     if isinstance(msg, JSONRPCResponse) and msg.id == initializing:
                         initializing = None
                         negotiated = msg.result.get("protocolVersion")
+                        if not header_token(negotiated):
+                            negotiated = None
+                            frame = error_reply(msg.id, INTERNAL_ERROR, "invalid negotiated MCP protocol version")
                     await outgoing.send(frame)
                     if isinstance(msg, (JSONRPCResponse, JSONRPCError)):
                         pending.discard(msg.id)
@@ -131,6 +169,8 @@ async def relay() -> None:
             group.start_soon(to_native)
     finally:
         pipe.close()
+    if undelivered:
+        raise RuntimeError("native MCP input closed with undelivered replies")
 
 
 if __name__ == "__main__":
