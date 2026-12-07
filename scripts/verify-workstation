@@ -78,7 +78,7 @@ REMOTE
 ) || remote_status=$?
 [[ $remote_status != 255 && -n "$hostname" ]] || { echo 'could not verify the ssh host' >&2; exit 1; }
 
-echo 'manual: native memory read and cross-machine capture for each intended profile, plus jarvis worker dispatch'
+echo 'manual: native memory read and cross-machine capture for each intended profile, plus a jarvis send to an ordinary skid session'
 if (( $# == 1 )); then
   echo 'skid terminal: untested (use --skid-terminal)'
   exit "$remote_status"

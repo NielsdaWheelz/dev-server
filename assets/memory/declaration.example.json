@@ -198,6 +198,16 @@
     },
     {
       "machine": "macbook",
+      "account": "antigravity-personal",
+      "provider": "antigravity",
+      "controller": null,
+      "sharing_authorization": null,
+      "admit": false,
+      "connect": false,
+      "client_bearer_sha256": null
+    },
+    {
+      "machine": "macbook",
       "account": "claude-personal",
       "provider": "claude",
       "controller": null,

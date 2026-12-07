@@ -74,20 +74,41 @@ def hash_evidence(directory, promises):
     return files
 
 
+def inspect_containers(docker):
+    for attempt in (1, 2, 3):
+        containers = subprocess.check_output(
+            [*docker, "container", "ls", "-aq", "--no-trunc"], text=True, timeout=30,
+        ).split()
+        if not containers:
+            return []
+        try:
+            inspected = subprocess.run(
+                [*docker, "container", "inspect", *containers], capture_output=True, text=True, check=True, timeout=30,
+            )
+        except subprocess.CalledProcessError as error:
+            # Auto-removed containers can disappear after listing. Discard any partial inspect output.
+            vanished = {f"Error response from daemon: No such container: {container}" for container in containers}
+            diagnostics = set(error.stderr.splitlines())
+            if attempt == 3 or error.returncode != 1 or not diagnostics or not diagnostics <= vanished:
+                raise
+            continue
+        records = json.loads(inspected.stdout)
+        if sorted(record["Id"] for record in records) != sorted(containers):
+            raise RuntimeError("incomplete Docker container inspection")
+        return records
+
+
 def require_unused(scratch, evidence):
     # The managed Mac has one local daemon. Include stopped containers.
     docker = ["docker", "--context", "desktop-linux"]
-    containers = subprocess.check_output([*docker, "container", "ls", "-aq"], text=True, timeout=30).split()
     sources = []
     local_volumes = set()
-    if containers:
-        records = json.loads(subprocess.check_output([*docker, "container", "inspect", *containers], timeout=30))
-        for record in records:
-            for mount in record["Mounts"] or []:
-                if mount["Type"] == "bind":
-                    sources.append((record["Id"][:12], Path(mount["Source"])))
-                if mount["Type"] == "volume" and mount["Driver"] == "local":
-                    local_volumes.add(mount["Name"])
+    for record in inspect_containers(docker):
+        for mount in record["Mounts"] or []:
+            if mount["Type"] == "bind":
+                sources.append((record["Id"][:12], Path(mount["Source"])))
+            if mount["Type"] == "volume" and mount["Driver"] == "local":
+                local_volumes.add(mount["Name"])
     if local_volumes:
         records = json.loads(
             subprocess.check_output([*docker, "volume", "inspect", *sorted(local_volumes)], timeout=30),

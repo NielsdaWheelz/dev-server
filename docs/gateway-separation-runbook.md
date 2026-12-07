@@ -10,10 +10,11 @@ shared tools; retired herdr installation and removal commands remain absent.
 ./devbox apply
 ```
 
-apply verifies the reviewed bootstrap source/checksum, then skid selects and
-verifies the latest signed stable release. only devbox receives the authoritative
+apply verifies the reviewed bootstrap source/checksum, then skid verifies the
+exact signed release containing the managed worker. only devbox receives the authoritative
 yaml and `skid apply`; membership and generated state remain skid-owned. standalone
 `skid uninstall` is the separate removal operation and retains its drain rule.
+follow the [managed cutover](managed-session-cutover.md) for the coordinated release.
 
 signed skid v0.24.2 is deployed on macbook and devbox; their approved terminal
 cutovers are complete. private memory inputs remain missing, and devbox also
@@ -109,12 +110,11 @@ skid service recovery does not roll back provider installations or account data.
 
 ## provider and jarvis contract
 
-personal yaml command values are exactly `codex`, `codex-work`, `codex-work2`,
-`claude-work` and `claude-work2`. retain profile labels/order, provider/home
-observation metadata, hub/machine overrides and private options. ordinary initialized shell aliases
-and account wrappers own permissions, account/home selection and memory.
-no flags/socket/plugin arguments are added. bare codex follows inherited
-`CODEX_HOME`; named work wrappers force their established account home.
+the fleet yaml names each provider, alias and account home. for new skid
+conversations, the managed router binds that profile to the installed native
+executable and worker. the [cutover runbook](managed-session-cutover.md) describes
+the admission check and the [fleet yaml](../assets/skidbladnir/config.yaml) defines each alias. ordinary shell use of the provider
+commands follows the shell's own configuration.
 
 the following are the earlier plugin-retirement instructions, not current apply
 behavior. source publication/staging of the claude identity plugin was removed;
@@ -141,16 +141,15 @@ installed parity.
 
 ordinary apply invokes native start/reuse, update and version through each codex
 account wrapper. it does not force a restart. update may interrupt clients; daemon
-readiness does not prove that conversations continued. skid consumes existing
-daemons only; provider data, settings and history remain upstream-owned.
+readiness does not prove that conversations continued. the provider owns daemon data, settings and history. skid exposes qualified
+account-wide daemon actions through the managed session.
 
-jarvis consumes the matching cli and `JARVIS_AGENT_STATE_DIRECTORY`, with no
-model/effort creation overrides or copied client-json reader. installed worker
-cutover is BLOCKED pending its separate service-state-access issue: the `jarvis`
-uid with `ProtectHome`/`NoNewPrivileges` cannot read `niels`'s private live state.
-jarvis remains STOPPED while the separately authorized skid deployment proceeds.
-do not copy stale snapshots or add a privilege bridge here. old code must settle
-unfinished actions before the v9 terminal-only schema/cli cutover. cognition is separately owned.
+jarvis's private-state installer verifies the enrolled skid executable and
+mounts live client state read-only for the service uid. verify the candidate
+with jarvis's `deploy/verify-agent-client`. it checks the service restrictions
+and reads fleet inventory through the installed cli. qualify a send, receipt
+and wait on the matching release before opening intake.
+[managed cutover](managed-session-cutover.md)
 
 ## retirement boundary
 

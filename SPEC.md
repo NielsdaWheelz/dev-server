@@ -299,7 +299,17 @@ binary is maintained with `agy update` using the owner's home. apply verifies th
 resulting version and reports installation, version change or unchanged version.
 an invalid canonical command or symlink produces an `ACTION` for manual repair.
 the operator owns sign-in, migration, uninstallation and cleanup of legacy
-launchers or gemini cli.
+launchers or gemini cli. the human entry point is `~/bin/agy`; an accepted
+antigravity profile uses the same launcher. `ai_install_instructions` owns
+`~/.gemini/AGENTS.md` after checking the existing file. capture-only deployment
+uses the native `~/.gemini` state root. capture and access have separate grants.
+when access is enabled, the installer adds the `jarvis-memory` stdio entry
+to the account’s global mcp registry. its local relay reads the selected
+grant from the private collector bundle. disconnect removes the owned entry,
+launcher, relay and local grant. updating the collector keeps the interpreter
+used by a running relay until it exits and the next successful apply runs.
+a conflicting registry leaves the agy connection pending while the collector
+and other profiles continue.
 
 claude maintenance is deferred because its native updater can return success
 after launcher activation fails. preserve bootstrap/adoption until the
@@ -324,8 +334,9 @@ render the managed owner home.
 
 sanitation emits no message and changes no parent environment or running client.
 claude behavior, unrelated environment, arguments and existing errors/exit status
-remain unchanged. ordinary and configured skid profile launches use the same
-account wrappers. skid no longer installs replacement provider functions. direct canonical invocations and external
+remain unchanged. ordinary launches use the native account wrappers. skid
+agent launches use the managed router and the same named account homes. skid no
+longer installs replacement provider functions. direct canonical invocations and external
 package internals remain outside these owned boundaries.
 
 normal workstation/devbox apply is the checked codex maintenance path.
@@ -370,13 +381,13 @@ new homes require their own login.
 
 `assets/skidbladnir/config.yaml` declares the profile keys, labels and order
 as personal desired state. command values are exactly `codex`, `codex-work`,
-`codex-work2`, `claude-work` and `claude-work2`. initialized shell aliases and
-account wrappers own permission defaults, account/home selection and memory
-credentials. bare codex
-respects inherited `CODEX_HOME`; named work wrappers force their normal homes.
-skid evaluates command text once unchanged: no permission/socket/plugin flags
-or conversation association. metadata homes support observation only; ambiguity
-remains unknown and cannot override execution.
+`codex-work2`, `claude-work` and `claude-work2`. the skid release supplies the managed launcher, worker and provider adapters.
+dev-server supplies the native provider tools, account homes and fleet settings.
+[cutover](docs/managed-session-cutover.md)
+
+bare terminal-owned codex respects inherited `CODEX_HOME`; named work
+wrappers force their normal homes. managed conversation custody belongs to
+the host.
 
 interactive zsh aliases independently retain their ordinary permission flags.
 skid owns generic shell startup integration. dev-server no longer ships copied
@@ -560,7 +571,8 @@ order: native `app-server daemon start` (start/reuse), plain `update`, then
 inspection before retry. no forced restart or `--from-cli` pin is added; cli and
 daemon versions may differ. upstream activation may interrupt clients; a running
 version proves neither conversation continuity nor that settings requiring a
-restart were loaded. skid only observes existing daemons and terminal evidence.
+restart were loaded. managed sessions read native daemon status. an explicit, qualified account-wide
+control can start, restart or stop the selected daemon.
 account homes, credentials and history remain upstream-owned. native installers
 own their supported cleanup; no independent daemon-package sweep is performed.
 
@@ -604,19 +616,15 @@ no service labels, ports, bearer, generated fleet roster or product host config.
 `dev_server_render_assets DIR` only fixes the staged asset root; each owner
 renders its own declarations. source bytes/modes remain coherent before use.
 
-## jarvis worker executable and retirement
+## jarvis session client and retirement
 
-jarvis source consumes `JARVIS_AGENT_CLI_PATH` and
-`JARVIS_AGENT_STATE_DIRECTORY`; skid validates the enrolled computer's live state.
-there is no copied three-peer client-json reader or gateway-owned root cli
-installer. jarvis retains exact-target/uncertain-write contracts and its personal
-machine/profile enums. its service runs as `jarvis` with `ProtectHome=true` and
-`NoNewPrivileges=true`, so it cannot directly read `niels`'s `0700`/`0600` installed
-state. installed jarvis worker cutover is BLOCKED pending its separately recorded
-service-state integration. no new privilege bridge or global user change belongs
-in this provisioner cutover. the old release must settle its unfinished actions
-before the schema change; matching code, cli and state require paused/stopped
-qualification before activation.
+jarvis uses the same skid cli, launch, send and result as any other caller. its
+installer verifies the enrolled cli digest and mounts live skid state read-only
+at `/run/jarvis-skid-state` for the service uid. the service retains
+`ProtectHome=true` and `NoNewPrivileges=true`. jarvis owns that installation
+and verifies fleet inventory under its service identity. settle old actions and
+qualify the matching release pair before reopening intake.
+[cutover sequence](docs/managed-session-cutover.md)
 
 herdr and herdr-mobile retirement is complete; cleanup-only code is deleted.
 ordinary apply does not discard workers or recreate retired products. preserve
@@ -627,10 +635,13 @@ permanent signing backups. dated evidence remains in
 ## skid installation
 
 `lib/skidbladnir.sh` downloads the reviewed bootstrap named by
-`assets/skidbladnir/bootstrap-pin.json`, verifies its sha256, and invokes it
-without a version. the bootstrap selects the latest stable release and verifies
-its signed host archive. the pin fixes the bootstrap source and checksum, not
-an application version. skid owns installation, dependencies, runtime admission,
+`assets/skidbladnir/bootstrap-pin.json`, verifies its sha256, and passes the
+reviewed signed release version and source sha. the signed archive must match
+both before the installer changes services or selects the release. apply checks
+the installed identity again after startup.
+an absent reviewed release yields action required before either top-level apply
+begins. the signed skid release includes its managed session runtime.
+skid owns installation, dependencies, runtime admission,
 readiness and eligible release cleanup. a terminal-runtime replacement requiring
 maintenance returns action required; host apply never stops tmux or rewrites its
 checkpoint. an incompatible or unauthenticated release fails rather than changing
@@ -643,8 +654,11 @@ order and stable machine handles belong to skid's `connect`/`join`, never a
 second roster here. omit shell to retain each host's login shell, and omit
 desktop default to retain self-selection. `terminal: ghostty` keeps the mac's
 ghostty notification handling. the yaml names no hub; devbox is the hub because
-it bootstraps the fleet and the other computers join it. each profile's
-`resume_command` reopens a saved conversation during workspace recovery.
+it bootstraps the fleet and the other computers join it. a coding profile declares a provider, exact
+installed alias and account home. the gateway uses the installed router for
+selected executable admission. the worker owns native operation qualification,
+and skid owns the writer claim for reopening a saved conversation. see the
+[managed cutover](docs/managed-session-cutover.md).
 
 the committed yaml is the whole desired hub yaml except `android_push`, whose
 firebase client options include a google api key that stays out of this public
