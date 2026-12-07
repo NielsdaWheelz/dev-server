@@ -2,7 +2,7 @@
 
 ## select the bootstrap and release
 
-the release pin selects two things independently. its outer source and checksum authenticate the standalone bootstrap script. its release tag and source select the signed archive. review a bootstrap that accepts and forwards `--source-sha` before selecting the first managed release. the currently pinned bootstrap predates that argument. a null release holds workstation and devbox apply. [release pin](../assets/skidbladnir/bootstrap-pin.json) · [selection issue](issues/managed-session-cutover.md)
+the release pin selects two things independently. its outer source and checksum authenticate the standalone bootstrap script. its release tag and source select the signed archive. the selected bootstrap forwards `--source-sha` to the signed executable. a null release holds workstation and devbox apply. [release pin](../assets/skidbladnir/bootstrap-pin.json) · [selection issue](issues/managed-session-cutover.md)
 
 use the reviewed bootstrap through normal apply. the bootstrap verifies the detached signature and runs the new executable from the archive. the archive carries only `release-v2.json` as its root manifest. the installed metadata remains `current/release.json`. v0.37.0’s installed `skid update` requires a root `release.json` and refuses this archive before stopping services, including with `--restart-terminals`.
 
