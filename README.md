@@ -37,14 +37,20 @@ manual action or unknown completion; `1` means failure; `64` means invalid
 invocation. after unknown completion, inspect the reported result before retrying.
 earlier completed changes remain after a failure.
 
-tmux follows the latest stable upstream release. homebrew and pacman install it
-on the workstations; ubuntu builds the official release into `/usr/local` because
-its distribution package lags upstream. every host verifies the installed version
-against upstream. a lagging workstation repository fails apply rather than
-silently accepting an older tmux. existing servers keep running until an explicit
-maintenance restart; installing a new binary does not upgrade a running server.
-after a version change, use separately authorized terminal maintenance to activate
-the new server.
+the fleet pins tmux 3.8 with skid's pane-client patch. `scripts/stage-tmux PATH`
+builds a checked artifact at a new absolute path. apply verifies the pin and keeps
+terminal activation separate.
+
+stage while the current release serves work. in the agreed quiet window, pause
+new starts and drain the default and private servers. abort before publishing if
+work needs to resume. retain and hash the outgoing client outside the publish
+paths. test that it can reach the old server with its required libraries. publish
+the staged tmux at the native and configured service launch paths. run the staged
+skid binary with `update --retire-empty-tmux OUTGOING`. tmux rechecks emptiness
+when it exits. this command checks the new service using a disposable pane.
+keep starts paused if any host fails. then update gateways, desktop and phone
+together and verify installed visits. delete the retained client after retirement.
+
 when starting an interactive tmux server from automation, clear inherited
 `NO_COLOR` first (`env -u NO_COLOR tmux ...`); the server otherwise passes that
 automation setting to new panes and their applications.

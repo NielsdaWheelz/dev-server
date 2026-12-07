@@ -39,7 +39,7 @@ remaining qualification is recorded
 | homebrew | update metadata and upgrade declared formulae and casks |
 | pacman/yay | full `pacman -Syu` with declared packages, then declared aur packages |
 | ubuntu apt | refresh metadata and reconcile declared packages to repository candidates |
-| upstream tmux | latest stable release; native packages on workstations, official source build in `/usr/local` on ubuntu |
+| tmux | pinned upstream source and pane-client patch; stage with `scripts/stage-tmux`; activate in the fleet quiet window |
 | codex official native installer | bootstrap missing codex; maintain working native codex on every apply, then revalidate |
 | skid bootstrap | verify the reviewed bootstrap, then install the latest signed stable release |
 | claude official native installer | bootstrap missing claude; adopt working native claude; maintenance awaits the upstream activation fix |
