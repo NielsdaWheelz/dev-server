@@ -1,0 +1,219 @@
+#!/usr/bin/env python3
+"""Prepare and run one native file-reading assignment on the qualified mac host."""
+import base64
+import hashlib
+import json
+import os
+from pathlib import Path
+import shlex
+import subprocess
+import sys
+import tempfile
+import uuid
+
+STOCK_SHA256 = "da2e790b0ee453a3ad5f2325afacc88d9fc1ff3136e377113ab2edaf15c3edb5"
+TERMINATE = {"terminationBehavior": "terminate"}
+DENY = {"decision": "deny", "reason": "outside the sealed research grant"}
+PRIMARY = """---
+name: skid-file-research
+description: Investigate the files supplied with this research assignment.
+mainAgent: true
+subagent: false
+tools: [read_file]
+mcpServers: []
+commandExecutionPolicy: off
+---
+Read the assigned files in the corpus directory of this workspace. Use their exact names.
+"""
+home = Path.home()
+helper = Path(__file__).resolve()
+
+
+def checked_work(name):
+    work = Path(name)
+    if not work.is_absolute() or work.resolve(strict=True) != work or str(uuid.UUID(work.name)) != work.name:
+        raise ValueError("invalid assignment directory")
+    stat = work.stat()
+    if not work.is_dir() or stat.st_uid != os.getuid() or stat.st_mode & 0o077:
+        raise ValueError("assignment directory must be private to the gateway login")
+    return work
+
+
+def checked_skid():
+    path = Path(os.environ.get("SKID_AGY_OBSERVER_EXECUTABLE", home / ".local/bin/skid"))
+    if not path.is_absolute() or not path.is_file() or not os.access(path, os.X_OK):
+        raise ValueError("skid observer executable unavailable")
+    return str(path.resolve(strict=True))
+
+
+def policy_files(work):
+    cmd = shlex.join([str(helper), "hook", str(work)])
+    guarded = cmd + " || printf '%s\\n' " + shlex.quote(json.dumps(DENY))
+    command = {"type": "command", "command": cmd}
+    pre = {"matcher": "*", "hooks": [{"type": "command", "command": guarded}]}
+    post = {"matcher": "read_file", "hooks": [command]}
+    invoke = shlex.join([str(helper), "invoke", str(work)]) + " || printf '%s\\n' " + shlex.quote(json.dumps(TERMINATE))
+    hooks = {"enabled": True, "SessionStart": [command], "PreToolUse": [pre],
+             "PreInvocation": [{"type": "command", "command": invoke}],
+             "PostToolUse": [post], "Stop": [command]}
+    return {".agents/agents/skid-file-research.md": PRIMARY, ".agents/mcp_config.json": '{"mcpServers":{}}',
+            ".agents/hooks.json": json.dumps({"skid-research": hooks})}
+
+
+def prepare(work):
+    payload = json.load(sys.stdin)
+    if (not isinstance(payload, dict) or set(payload) != {"inputId", "ownConversationTaskControl", "files"}
+            or payload["inputId"] != work.name or payload["ownConversationTaskControl"] is not True
+            or not isinstance(payload["files"], list)):
+        raise ValueError("unmapped research grant")
+    root = work / "research"
+    manifest = {"inputId": work.name, "ownConversationTaskControl": True, "files": {}, "skid": checked_skid()}
+    with tempfile.TemporaryDirectory(prefix=".agy-", dir=work) as tmp:
+        stage = Path(tmp) / "research"
+        corpus = stage / "corpus"
+        corpus.mkdir(mode=0o700, parents=True)
+        for entry in payload["files"]:
+            if not isinstance(entry, dict) or set(entry) != {"name", "contentsBase64", "sha256"}:
+                raise ValueError("invalid research document")
+            name = entry["name"]
+            if not isinstance(name, str) or not name or Path(name).name != name or name in (".", ".."):
+                raise ValueError("research documents require a single filename")
+            content = base64.b64decode(entry["contentsBase64"], validate=True)
+            digest = hashlib.sha256(content).hexdigest()
+            if digest != entry["sha256"]:
+                raise ValueError("research document differs from its grant")
+            with (corpus / name).open("xb") as stream:
+                stream.write(content)
+            manifest["files"][name] = digest
+        grant_file = stage / ".grant.json"
+        grant_file.write_text(json.dumps(manifest, sort_keys=True))
+        for name, source in policy_files(work).items():
+            path = stage / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(source)
+        # Bound native workspace customization discovery at the supplied workspace.
+        subprocess.run(["/usr/bin/git", "init", "--quiet", "--template=", str(stage)], check=True)
+        try:
+            stage.rename(root)
+        except OSError:
+            if not root.is_dir() or (root / ".grant.json").read_bytes() != grant_file.read_bytes():
+                raise ValueError("assignment workspace already has a different grant") from None
+
+
+def hook(work, invocation=False):
+    # Return an explicit denial even when the callback or admission record is malformed.
+    event = json.load(sys.stdin)
+    root = work / "research"
+    grant = json.loads((root / ".grant.json").read_bytes())
+    kind = event.get("hookEventName")
+    if invocation and (kind != "PreInvocation" or event.get("cwd") != str(root) or event.get("workspacePaths") != [str(root)]):
+        return TERMINATE
+    if event.get("cwd") != str(root) or event.get("workspacePaths") != [str(root)]:
+        return DENY if kind == "PreToolUse" else {}
+    if kind in ("PreToolUse", "PostToolUse"):
+        call = event.get("toolCall", {})
+        args = call.get("args", {})
+        raw = args.get("Path") if isinstance(args, dict) else None
+        if not isinstance(raw, str) or call.get("name") != "read_file":
+            return DENY if kind == "PreToolUse" else {}
+        target = Path(raw)
+        if (not target.is_absolute() or target.parent != root / "corpus"
+                or target.name not in grant["files"] or target.resolve(strict=True) != target
+                or set(args) - {"Path", "StartLine", "EndLine", "ByteOffset"}):
+            return DENY if kind == "PreToolUse" else {}
+    elif kind not in ("SessionStart", "Stop", "PreInvocation"):
+        return {}
+    # Skid owns the lifecycle receipt. Only local file admission can permit a read.
+    recorded = subprocess.run([grant["skid"], "agy-observe", "assignment", work.name],
+                              input=json.dumps(event).encode(), stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL, timeout=2, check=False)
+    if kind == "PreInvocation":
+        return {} if invocation and recorded.returncode == 0 else TERMINATE
+    if kind == "PreToolUse":
+        return {"decision": "allow"} if recorded.returncode == 0 else DENY
+    return {}
+
+
+def checked_native():
+    native = (home / ".local/bin/agy").resolve(strict=True)
+    if (sys.platform != "darwin" or not native.is_file() or not os.access(native, os.X_OK)
+            or hashlib.sha256(native.read_bytes()).hexdigest() != STOCK_SHA256):
+        raise ValueError("unqualified stock agy executable")
+    return native
+
+
+def checked_grant(work):
+    root = work / "research"
+    grant = json.loads((root / ".grant.json").read_bytes())
+    if grant["inputId"] != work.name or grant["ownConversationTaskControl"] is not True:
+        raise ValueError("unmapped research grant")
+    expected_policy = policy_files(work)
+    actual_policy = {str(path.relative_to(root)) for path in (root / ".agents").rglob("*") if path.is_file()}
+    if actual_policy != expected_policy.keys() or any(
+            (root / name).resolve(strict=True) != root / name or (root / name).read_text() != text
+            for name, text in expected_policy.items()):
+        raise ValueError("research policy or registry changed")
+    if {p.name for p in (root / "corpus").iterdir()} != grant["files"].keys():
+        raise ValueError("research corpus membership changed")
+    personal_settings = home / ".gemini/antigravity-cli/settings.json"
+    if personal_settings.exists() and json.loads(personal_settings.read_bytes()).get("gcp"):
+        raise ValueError("a cloud-funded login is not an enrolled subscriber")
+    for name, expected in grant["files"].items():
+        path = root / "corpus" / name
+        if path.resolve(strict=True) != path or hashlib.sha256(path.read_bytes()).hexdigest() != expected:
+            raise ValueError("research corpus changed")
+    return root, grant, personal_settings
+
+
+def open_terminal(work, native_arg, digest):
+    native = checked_native()
+    if Path(native_arg) != native or digest != STOCK_SHA256:
+        raise ValueError("stock agy changed since preflight")
+    root, grant, personal_settings = checked_grant(work)
+    env = {key: os.environ[key] for key in ("HOME", "USER", "LOGNAME", "LANG", "TERM", "COLORTERM", "TMPDIR",
+           "TMUX", "TMUX_PANE", "__CF_USER_TEXT_ENCODING") if key in os.environ}
+    env.update(SHELL="/bin/sh", PATH="/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin", JARVIS_MEMORY_PROFILE="")
+    private = [home / ".config/jarvis-memory",
+               *(home / ".gemini/config" / name for name in ("agents", "skills", "plugins", "rules", "config.json", "hooks.json",
+                 "mcp_config.json", "AGENTS.md", "GEMINI.md")),
+               home / ".gemini/AGENTS.md", home / ".gemini/GEMINI.md", home / ".gemini/skills",
+               home / ".gemini/antigravity-cli/skills", home / ".gemini/antigravity-cli/plugins"]
+    protected = [*private, root, helper, Path(grant["skid"]), home / ".gemini/config", personal_settings]
+    def paths(items):
+        return " ".join("(subpath " + json.dumps(str(x.resolve())) + ")" for x in items)
+    # Stock normalizes visible user settings at startup. This child gets only its session overrides.
+    policy = ("(version 1)(allow default)(deny network-outbound (remote tcp \"*:8443\"))"
+              "(deny file-read* (literal " + json.dumps(str(personal_settings.resolve())) + ") (with errno ENOENT))"
+              "(deny file-read* " + paths(private) + ")(deny file-write* " + paths(protected) + ")")
+    cfg = {"useG1Credits": False, "modelProvider": "", "agentMode": "", "enableTerminalSandbox": True,
+           "toolPermission": "proceed-in-sandbox", "trustedWorkspaces": [str(root)],
+           "permissions": {"ask": ["read_file(*)"], "deny": ["command(*)", "mcp(*)", "write_file(*)", "read_url(*)"]},
+           "statusLine": {"enabled": True, "type": "command", "stack_with_default": True,
+                          "command": shlex.join([grant["skid"], "agy-observe", "statusline", work.name])}}
+    os.chdir(root)
+    os.execve("/usr/bin/sandbox-exec", ["sandbox-exec", "-p", policy, str(native), "--sandbox",
+              "--agent", "skid-file-research", "--settings", json.dumps(cfg)], env)
+
+
+if __name__ == "__main__":
+    try:
+        operation, work, *args = sys.argv[1:]
+        work = checked_work(work)
+        if operation == "prepare" and not args:
+            prepare(work)
+        elif operation in ("hook", "invoke") and not args:
+            print(json.dumps(hook(work, invocation=operation == "invoke")))
+        elif operation == "check" and not args:
+            checked_grant(work)
+            print(checked_native(), STOCK_SHA256, sep="\n")
+        elif operation == "open" and len(args) == 2:
+            open_terminal(work, args[0], args[1])
+        else:
+            raise ValueError("invalid research operation")
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
+        if sys.argv[1:2] == ["invoke"]:
+            print(json.dumps(TERMINATE))
+        elif sys.argv[1:2] == ["hook"]:
+            print(json.dumps(DENY))
+        else:
+            sys.exit(f"research assignment unavailable: {exc}")

@@ -24,7 +24,7 @@ ai_install_dirs() {
   ensure_directory "$home/.local" 0755 || return 1
   ensure_directory "$home/.local/bin" 0755 || return 1
   ensure_directory "$home/.local/share" 0755 || return 1
-  for account in .codex .codex-work .codex-work2 .claude; do
+  for account in .codex .codex-work .codex-work2 .claude .gemini; do
     if [[ -d "$home/$account" && ! -L "$home/$account" ]]; then
       continue
     fi
@@ -272,10 +272,75 @@ ai_install_profiles() {
   install_managed_file "$(dev_server_assets_dir)/routers/ai-native-launch" \
     "$home/.local/share/dev-server/ai-native-launch" 0755 shell.config || return 1
   ai_install_codex_profiles || return 1
+  install_managed_file "$(dev_server_assets_dir)/routers/agy" \
+    "$home/bin/agy" 0755 shell.config || return 1
+  install_managed_file "$(dev_server_assets_dir)/routers/agy-observer" \
+    "$home/.local/share/dev-server/agy-observer" 0755 shell.config || return 1
+  install_managed_file "$(dev_server_assets_dir)/routers/agy-research" \
+    "$home/.local/share/dev-server/agy-research" 0755 shell.config || return 1
   for command in claude-work claude-work2; do
     install_managed_file "$profile" \
       "$home/bin/$command" 0755 shell.config || return 1
   done
+}
+
+# skid's gateway resolves this reader on its service PATH, records the resolved
+# path and runs it again until the assignment settles. a parked assignment can
+# outlive several pins, so releases stay until the operator removes them after
+# draining. only the opted-in mac login is enrolled; elsewhere the shim goes.
+ai_install_agy_assignment_reader() {
+  local home root shim pin release reader owned=0
+  home="$(dev_server_home)"
+  root="$home/.local/share/dev-server/agy-assignment-reader"
+  shim="$home/bin/provider-runtime-agy-assignment"
+  if [[ -L "$shim" && "$(readlink "$shim")" =~ ^"$root"/release-[0-9a-f]{40}/\.venv/bin/provider-runtime-agy-assignment$ ]]; then
+    owned=1
+  fi
+  if [[ "$(uname -s)" != Darwin || ! -f "$home/.config/dev-server/skidbladnir-agy-account" ]]; then
+    ((owned)) || return 0
+    rm -f -- "$shim" || return 1
+    render_result CHANGED agy.assignment-reader "removed $shim; releases remain under $root"
+    return 0
+  fi
+  if [[ -e "$shim" || -L "$shim" ]] && ((!owned)); then
+    render_result ACTION agy.assignment-reader "$shim is not dev-server's; inspect and remove it before applying again"
+    return 2
+  fi
+  pin="$(cat "$(dev_server_assets_dir)/skidbladnir/agy-assignment-reader-pin")" || return 1
+  [[ "$pin" =~ ^[0-9a-f]{40}$ ]] || die 'invalid agy assignment reader pin'
+  release="$root/release-$pin"
+  reader="$release/.venv/bin/provider-runtime-agy-assignment"
+  # the marker is written last. an unmarked release is a failed stage no shim names.
+  if [[ ! -f "$release/.dev-server-installed" ]]; then
+    ensure_directory "$home/.local/share/dev-server" 0755 >/dev/null || return 1
+    ensure_directory "$root" 0700 >/dev/null || return 1
+    if ! (
+      [[ ! -e "$release" ]] || rm -rf -- "$release" || exit 1
+      trap 'rm -rf -- "$release"' EXIT
+      trap 'exit 129' HUP
+      trap 'exit 130' INT
+      trap 'exit 143' TERM
+      git init --quiet "$release" &&
+        git -C "$release" fetch --quiet --no-tags --depth=1 \
+          https://github.com/NielsdaWheelz/llm-calling.git "$pin" &&
+        git -C "$release" checkout --quiet --detach FETCH_HEAD &&
+        [[ "$(git -C "$release" rev-parse HEAD)" == "$pin" ]] || exit 1
+      # console scripts embed the environment path, so it is final before uv runs.
+      UV_PROJECT_ENVIRONMENT="$release/.venv" uv sync --quiet --project "$release" \
+        --frozen --no-dev --no-editable --python 3.12 || exit 1
+      [[ "$(printf '{}' | "$reader")" == '{"ok":false,"error":{"code":"rejected"}}' ]] || exit 1
+      : >"$release/.dev-server-installed" || exit 1
+      trap - EXIT
+    ); then
+      render_result ERROR agy.assignment-reader "could not install provider-runtime $pin; the previous reader is unchanged"
+      return 1
+    fi
+    render_result INSTALLED agy.assignment-reader "provider-runtime $pin"
+  fi
+  if [[ "$(readlink "$shim")" != "$reader" ]]; then
+    dev_server_atomic_symlink "$shim" "$reader" || return 1
+    render_result CHANGED agy.assignment-reader "$shim -> provider-runtime $pin"
+  fi
 }
 
 ai_install_instructions() {
@@ -287,10 +352,31 @@ ai_install_instructions() {
   instructions="$(dev_server_assets_dir)/agent-instructions.md"
   for relative in \
     .codex/AGENTS.md .codex-work/AGENTS.md .codex-work2/AGENTS.md \
-    .claude/CLAUDE.md .claude-work/CLAUDE.md .claude-work2/CLAUDE.md; do
+    .claude/CLAUDE.md .claude-work/CLAUDE.md .claude-work2/CLAUDE.md .gemini/AGENTS.md; do
     account="${relative%%/*}"
     account="${account#.}"
-    case "$account" in codex | claude) account="$account-personal" ;; esac
+    case "$account" in
+    codex | claude) account="$account-personal" ;;
+    gemini)
+      account=antigravity-personal
+      # A later common-rules revision may replace only bytes we last installed.
+      ensure_directory "$instruction_home/.local/share/dev-server" 0755 >/dev/null || return 1
+      if [[ ! -d "$instruction_home/.gemini" || -L "$instruction_home/.gemini" ]]; then
+        ensure_directory "$instruction_home/.gemini" 0700 >/dev/null || return 1
+      fi
+      local receipt="$instruction_home/.local/share/dev-server/agy-rules.sha256"
+      if [[ -L "$instruction_home/$relative" ]]; then
+        render_result ACTION ai.instructions "existing agy rules are a symlink at $instruction_home/$relative"
+        return 1
+      fi
+      if [[ -e "$instruction_home/$relative" ]] &&
+        ! cmp -s "$instructions" "$instruction_home/$relative" &&
+        { [[ ! -f "$receipt" ]] || [[ "$(dev_server_sha256 "$instruction_home/$relative")" != "$(cat "$receipt")" ]]; }; then
+        render_result ACTION ai.instructions "existing agy rules differ at $instruction_home/$relative"
+        return 1
+      fi
+      ;;
+    esac
     variable="JARVIS_MEMORY_$(printf '%s' "$account" | tr '[:lower:]-' '[:upper:]_')_BEARER"
     selected="$instructions"
     temporary=''
@@ -308,6 +394,15 @@ ai_install_instructions() {
       return 1
     fi
     [[ -z "$temporary" ]] || rm -f -- "$temporary"
+    if [[ "$account" == antigravity-personal ]]; then
+      temporary="$(mktemp "$instruction_home/.local/share/dev-server/.agy-rules.XXXXXX")" || return 1
+      if ! dev_server_sha256 "$instruction_home/$relative" >"$temporary" ||
+        ! install_managed_file "$temporary" "$receipt" 0600 ai.instructions; then
+        rm -f -- "$temporary"
+        return 1
+      fi
+      rm -f -- "$temporary" || return 1
+    fi
   done
 }
 
@@ -537,5 +632,6 @@ ai_install() {
   ai_install_claude || return $?
   ai_install_profiles || return 1
   ai_install_instructions || return 1
+  ai_install_agy_assignment_reader || return $?
   ai_install_antigravity
 }

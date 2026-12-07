@@ -299,7 +299,17 @@ binary is maintained with `agy update` using the owner's home. apply verifies th
 resulting version and reports installation, version change or unchanged version.
 an invalid canonical command or symlink produces an `ACTION` for manual repair.
 the operator owns sign-in, migration, uninstallation and cleanup of legacy
-launchers or gemini cli.
+launchers or gemini cli. the human entry point is `~/bin/agy`; an accepted
+antigravity profile uses the same launcher. `ai_install_instructions` owns
+`~/.gemini/AGENTS.md` after checking the existing file. capture-only deployment
+uses the native `~/.gemini` state root. capture and access have separate grants.
+when access is enabled, the installer adds the `jarvis-memory` stdio entry
+to the account’s global mcp registry. its local relay reads the selected
+grant from the private collector bundle. disconnect removes the owned entry,
+launcher, relay and local grant. updating the collector keeps the interpreter
+used by a running relay until it exits and the next successful apply runs.
+a conflicting registry leaves the agy connection pending while the collector
+and other profiles continue.
 
 claude maintenance is deferred because its native updater can return success
 after launcher activation fails. preserve bootstrap/adoption until the

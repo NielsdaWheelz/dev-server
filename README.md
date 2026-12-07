@@ -153,7 +153,10 @@ there is no fallback or automatic rollback.
 
 apply installs the antigravity cli as `~/.local/bin/agy` on each host and
 runs `agy update` on an existing native installation. sign in interactively by
-running `agy`. remove old launchers or gemini cli and repair conflicts manually.
+running `agy`. the interactive command `~/bin/agy` selects the personal stock
+binary, clears inherited memory and api credentials, and launches with paid credits
+off. common global rules live at `~/.gemini/AGENTS.md`; a differing user file
+blocks replacement. remove old launchers or gemini cli and repair conflicts manually.
 keep `~/.gemini` if you remove the gemini cli package. antigravity uses it too.
 
 claude retains bootstrap/adoption only: missing commands use the official
@@ -357,6 +360,43 @@ intact. funnel and foreign owned handlers refuse activation.
 [remaining host qualification](docs/issues/universal-memory-activation.md).
 
 ## agent fleet
+
+after the [installed reader checks](docs/issues/managed-session-cutover.md#native-agy-inventory-cutover) pass, the hub can advertise the optional agy profile.
+put the selected subscriber email alone in
+`~/.config/dev-server/skidbladnir-agy-fleet-account` on the hub. on each
+enrolled login put that same email in `~/.config/dev-server/skidbladnir-agy-account`.
+an absent or differing host opt-in excludes the row there. skid reconciles
+native observation when it applies the profile. remove the host opt-in and
+reapply to restore the prior status line. tool permission hooks await separate
+qualification alongside user-owned policies.
+the two files let the hub advertise an account without enrolling itself.
+
+on the qualified mac login, skid can prepare file-only research through
+`~/.local/share/dev-server/agy-research prepare WORK`. the gateway supplies
+the frozen input uuid, caller approval for native conversation task control and
+an array of single filenames, byte digests and base64 file contents. the helper
+stages those bytes under `WORK/research/corpus`. `check WORK` verifies the
+corpus, policy and subscriber configuration and returns the pinned stock path
+and digest. `open WORK NATIVE SHA256` rechecks them and opens an empty
+stock terminal. skid reserves its first input until that process reports the
+selected subscriber and an idle conversation. its native pre-invocation hook
+checks the process, account and brief again before the model runs. staged or private gateways may set the absolute
+`SKID_AGY_RESEARCH_HELPER` and `SKID_AGY_OBSERVER_EXECUTABLE` deployment paths.
+the gateway resolves `provider-runtime-agy-assignment` on its service path and
+reruns the release it recorded until the assignment settles. on the opted-in mac
+login, ai apply installs that reader from the exact provider-runtime commit in
+`assets/skidbladnir/agy-assignment-reader-pin`, a one-line data file, into
+`~/.local/share/dev-server/agy-assignment-reader/release-SHA` and links it from
+`~/bin`. repinning or opting out leaves releases in place for a parked
+assignment; remove them by hand once drained. opting out removes only the link.
+a link dev-server did not make requires action. the stock runtime
+starts a fresh conversation and asks before each permitted read. the local
+file guard denies everything outside that set. the gateway owns claim and
+callback identity. the mac desktop and physical android client can open the same
+file prompt. after the parent acknowledges the exact answer, skid removes the
+private work files and keeps the native conversation. assignments that require
+shell access are outside the qualified grant. ordinary interactive agy uses
+the account’s personal configuration.
 
 the [fleet yaml](assets/skidbladnir/config.yaml) declares each coding profile's
 exact alias, provider and account home. ordinary host apply installs the signed skid release and its managed-session runtime. the native tools use the declared accounts. stage the yaml before upgrading an

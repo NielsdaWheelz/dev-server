@@ -49,8 +49,10 @@ def main() -> None:
             raise ValueError("declare an absolute home for each memory host")
         declaration = json.loads(args.declaration.read_bytes())
         lanes = declaration["lanes"]
-        if {(lane["machine"], lane["account"]) for lane in lanes} != MEMORY_IDENTITIES:
-            raise ValueError(f"declare all {len(MEMORY_IDENTITIES)} lanes")
+        identities = {(lane["machine"], lane["account"]) for lane in lanes}
+        required = {identity for identity in MEMORY_IDENTITIES if identity[1] != "antigravity-personal"}
+        if not required <= identities <= MEMORY_IDENTITIES:
+            raise ValueError("declare the existing fleet lanes and only enrolled agy lanes")
         credential_keys = (
             {f"capture:{machine}" for machine in homes}
             | {f"client:{machine}:{account}" for machine, account in MEMORY_IDENTITIES}
@@ -89,6 +91,10 @@ def main() -> None:
         for key in needed:
             if key not in credentials or key in args.rotate:
                 credentials[key] = "jmem_" + secrets.token_hex(32)
+        for machine in homes:
+            key = f"client:{machine}:antigravity-personal"
+            if key not in needed:
+                credentials.pop(key, None)
         declaration["capture_bearer_sha256"] = {
             machine: hashlib.sha256(
                 credentials[f"capture:{machine}"].encode()
@@ -160,19 +166,20 @@ def main() -> None:
                 if lane.machine != machine or lane.provider == "jarvis":
                     continue
                 root = Path(owner_home) / (
-                    f".{lane.provider}"
-                    if lane.account.endswith("-personal")
+                    ".gemini" if lane.provider == "antigravity" else
+                    f".{lane.provider}" if lane.account.endswith("-personal")
                     else f".{lane.account}"
                 )
-                collector_homes[lane.account] = {
-                    "provider": lane.provider,
-                    "state_root": str(root),
-                    "codex_endpoint": (
-                        str(root / "app-server-control/app-server-control.sock")
-                        if lane.provider == "codex"
-                        else None
-                    ),
-                }
+                if lane.provider != "antigravity" or lane.admit:
+                    collector_homes[lane.account] = {
+                        "provider": lane.provider,
+                        "state_root": str(root),
+                        "codex_endpoint": (
+                            str(root / "app-server-control/app-server-control.sock")
+                            if lane.provider == "codex"
+                            else None
+                        ),
+                    }
                 variable = (
                     "JARVIS_MEMORY_"
                     + lane.account.upper().replace("-", "_")
