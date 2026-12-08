@@ -214,10 +214,23 @@ index 4cade4e..da59a96 100644
  	if (!input_key_get_mouse(s, m, x, y, &buf, &len))
  		return;
 diff --git a/input.c b/input.c
-index 2fef558..7da84f3 100644
+index 2fef558..900ce68 100644
 --- a/input.c
 +++ b/input.c
-@@ -144,6 +144,7 @@ struct input_ctx {
+@@ -57,6 +57,12 @@ enum input_end_type {
+ 	INPUT_END_BEL
+ };
+ 
++enum input_clipboard_frame {
++	INPUT_CLIPBOARD_OSC_BEL,
++	INPUT_CLIPBOARD_OSC_ST,
++	INPUT_CLIPBOARD_DCS_ST
++};
++
+ /* Request sent by a pane. */
+ struct input_request {
+ 	struct client			*c;
+@@ -144,6 +150,7 @@ struct input_ctx {
  	 * control clients on connection.
  	 */
  	struct evbuffer			*since_ground;
@@ -225,15 +238,16 @@ index 2fef558..7da84f3 100644
  	struct event			 ground_timer;
  };
  
-@@ -169,6 +170,7 @@ static void	input_osc_10(struct input_ctx *, const char *);
+@@ -169,6 +176,8 @@ static void	input_osc_10(struct input_ctx *, const char *);
  static void	input_osc_11(struct input_ctx *, const char *);
  static void	input_osc_12(struct input_ctx *, const char *);
  static void	input_osc_52(struct input_ctx *, const char *);
-+static int	input_pane_clipboard(struct input_ctx *, int);
++static int	input_pane_clipboard(struct input_ctx *,
++		    enum input_clipboard_frame);
  static void	input_osc_104(struct input_ctx *, const char *);
  static void	input_osc_110(struct input_ctx *, const char *);
  static void	input_osc_111(struct input_ctx *, const char *);
-@@ -178,12 +180,9 @@ static void	input_osc_133(struct input_ctx *, const char *);
+@@ -178,12 +187,9 @@ static void	input_osc_133(struct input_ctx *, const char *);
  /* Transition entry/exit handlers. */
  static void	input_clear(struct input_ctx *);
  static void	input_ground(struct input_ctx *);
@@ -247,7 +261,7 @@ index 2fef558..7da84f3 100644
  static void	input_exit_rename(struct input_ctx *);
  
  /* Input state handlers. */
-@@ -441,7 +440,7 @@ static const struct input_state input_state_csi_ignore = {
+@@ -441,7 +447,7 @@ static const struct input_state input_state_csi_ignore = {
  /* dcs_enter state definition. */
  static const struct input_state input_state_dcs_enter = {
  	"dcs_enter",
@@ -256,7 +270,7 @@ index 2fef558..7da84f3 100644
  	input_state_dcs_enter_table
  };
  
-@@ -483,28 +482,28 @@ static const struct input_state input_state_dcs_ignore = {
+@@ -483,28 +489,28 @@ static const struct input_state input_state_dcs_ignore = {
  /* osc_string state definition. */
  static const struct input_state input_state_osc_string = {
  	"osc_string",
@@ -289,7 +303,7 @@ index 2fef558..7da84f3 100644
  	input_state_consume_st_table
  };
  
-@@ -943,6 +942,7 @@ input_reset(struct input_ctx *ictx, int clear)
+@@ -943,6 +949,7 @@ input_reset(struct input_ctx *ictx, int clear)
  	}
  
  	input_clear(ictx);
@@ -297,17 +311,17 @@ index 2fef558..7da84f3 100644
  
  	ictx->state = &input_state_ground;
  	ictx->flags = 0;
-@@ -1452,7 +1452,8 @@ input_esc_dispatch(struct input_ctx *ictx)
+@@ -1452,7 +1459,8 @@ input_esc_dispatch(struct input_ctx *ictx)
  		ictx->cell.g1set = 0;
  		break;
  	case INPUT_ESC_ST:
 -		/* ST terminates OSC but the state transition already did it. */
 +		/* The OSC exit hook runs at ESC, before ST is complete. */
-+		input_pane_clipboard(ictx, 0);
++		input_pane_clipboard(ictx, INPUT_CLIPBOARD_OSC_ST);
  		break;
  	}
  
-@@ -1957,6 +1958,8 @@ input_csi_dispatch_rm_private(struct input_ctx *ictx)
+@@ -1957,6 +1965,8 @@ input_csi_dispatch_rm_private(struct input_ctx *ictx)
  		case 1001:
  		case 1002:
  		case 1003:
@@ -316,7 +330,7 @@ index 2fef558..7da84f3 100644
  			screen_write_mode_clear(sctx, ALL_MOUSE_MODES);
  			break;
  		case 1004:
-@@ -2024,9 +2027,13 @@ input_csi_dispatch_sm_private(struct input_ctx *ictx)
+@@ -2024,9 +2034,13 @@ input_csi_dispatch_sm_private(struct input_ctx *ictx)
  	struct screen_write_ctx	*sctx = &ictx->ctx;
  	struct grid_cell	*gc = &ictx->cell.cell;
  	u_int			 i;
@@ -331,7 +345,7 @@ index 2fef558..7da84f3 100644
  		case -1:
  			break;
  		case 1:		/* DECCKM */
-@@ -2051,16 +2058,13 @@ input_csi_dispatch_sm_private(struct input_ctx *ictx)
+@@ -2051,16 +2065,13 @@ input_csi_dispatch_sm_private(struct input_ctx *ictx)
  			screen_write_mode_set(sctx, MODE_CURSOR);
  			break;
  		case 1000:
@@ -352,11 +366,11 @@ index 2fef558..7da84f3 100644
  			break;
  		case 1004:
  			screen_write_mode_set(sctx, MODE_FOCUSON);
-@@ -2534,16 +2538,19 @@ input_end_bel(struct input_ctx *ictx)
+@@ -2534,16 +2545,19 @@ input_end_bel(struct input_ctx *ictx)
  	log_debug("%s", __func__);
  
  	ictx->input_end = INPUT_END_BEL;
-+	input_pane_clipboard(ictx, 0);
++	input_pane_clipboard(ictx, INPUT_CLIPBOARD_OSC_BEL);
  
  	return (0);
  }
@@ -369,12 +383,12 @@ index 2fef558..7da84f3 100644
  {
  	log_debug("%s", __func__);
  
-+	/* Index of the introducer in the original wire bytes. */
-+	ictx->string_start = EVBUFFER_LENGTH(ictx->since_ground);
++	/* The opening ESC is already in the wire buffer. */
++	ictx->string_start = EVBUFFER_LENGTH(ictx->since_ground) - 1;
  	input_clear(ictx);
  	input_start_ground_timer(ictx);
  	ictx->flags &= ~INPUT_LAST;
-@@ -2626,7 +2633,8 @@ input_dcs_dispatch(struct input_ctx *ictx)
+@@ -2626,7 +2640,8 @@ input_dcs_dispatch(struct input_ctx *ictx)
  	size_t			 len = ictx->input_len;
  	const char		 prefix[] = "tmux;";
  	const u_int		 prefixlen = (sizeof prefix) - 1;
@@ -384,26 +398,30 @@ index 2fef558..7da84f3 100644
  #ifdef ENABLE_SIXEL
  	struct window		*w;
  	struct sixel_image	*si;
-@@ -2670,30 +2678,24 @@ input_dcs_dispatch(struct input_ctx *ictx)
+@@ -2670,30 +2685,24 @@ input_dcs_dispatch(struct input_ctx *ictx)
  		 */
  	}
  
-+	if (len >= sizeof "tmux;\033]52;" - 1 &&
-+	    memcmp(buf, "tmux;\033]52;", sizeof "tmux;\033]52;" - 1) == 0 &&
-+	    input_pane_clipboard(ictx, 1))
++	if (strncmp(buf, prefix, prefixlen) != 0)
++		return (0);
++	buf += prefixlen;
++	len -= prefixlen;
++	if (strncmp(buf, "\033]52;", sizeof "\033]52;" - 1) == 0 &&
++	    input_pane_clipboard(ictx, INPUT_CLIPBOARD_DCS_ST))
 +		flags |= TTY_CTX_HOST_CLIPBOARD;
  	allow_passthrough = options_get_number(oo, "allow-passthrough");
  	if (!allow_passthrough)
  		return (0);
- 	log_debug("%s: \"%s\"", __func__, buf);
- 
- 	if (len >= prefixlen && strncmp(buf, prefix, prefixlen) == 0) {
+-	log_debug("%s: \"%s\"", __func__, buf);
+-
+-	if (len >= prefixlen && strncmp(buf, prefix, prefixlen) == 0) {
 -		screen_write_rawstring(sctx, buf + prefixlen, len - prefixlen,
 -		    allow_passthrough == 2);
-+		if (allow_passthrough == 2)
-+			flags |= TTY_CTX_INVISIBLE_PANES;
-+		screen_write_rawstring(sctx, buf + prefixlen, len - prefixlen, flags);
- 	}
+-	}
++	log_debug("%s: \"%s\"", __func__, ictx->input_buf);
++	if (allow_passthrough == 2)
++		flags |= TTY_CTX_INVISIBLE_PANES;
++	screen_write_rawstring(sctx, buf, len, flags);
  
  	return (0);
  }
@@ -422,7 +440,7 @@ index 2fef558..7da84f3 100644
  /* OSC terminator (ST) received. */
  static void
  input_exit_osc(struct input_ctx *ictx)
-@@ -2703,8 +2705,10 @@ input_exit_osc(struct input_ctx *ictx)
+@@ -2703,8 +2712,10 @@ input_exit_osc(struct input_ctx *ictx)
  	u_char			*p = ictx->input_buf;
  	u_int			 option;
  
@@ -434,7 +452,7 @@ index 2fef558..7da84f3 100644
  	if (ictx->input_len < 1 || *p < '0' || *p > '9')
  		return;
  
-@@ -2778,17 +2782,6 @@ input_exit_osc(struct input_ctx *ictx)
+@@ -2778,17 +2789,6 @@ input_exit_osc(struct input_ctx *ictx)
  	}
  }
  
@@ -452,7 +470,7 @@ index 2fef558..7da84f3 100644
  /* APC terminator (ST) received. */
  static void
  input_exit_apc(struct input_ctx *ictx)
-@@ -2809,17 +2802,6 @@ input_exit_apc(struct input_ctx *ictx)
+@@ -2809,17 +2809,6 @@ input_exit_apc(struct input_ctx *ictx)
  	}
  }
  
@@ -470,16 +488,17 @@ index 2fef558..7da84f3 100644
  /* Rename terminator (ST) received. */
  static void
  input_exit_rename(struct input_ctx *ictx)
-@@ -3336,6 +3318,94 @@ input_osc_133(struct input_ctx *ictx, const char *p)
+@@ -3336,6 +3325,95 @@ input_osc_133(struct input_ctx *ictx, const char *p)
  	}
  }
  
 +/* Decode one complete write. The final BEL or backslash is being dispatched. */
 +static int
-+input_clipboard_text(const char *wire, size_t len, int wrapped, int bell,
++input_clipboard_text(const char *wire, size_t len, enum input_clipboard_frame frame,
 +    char **text)
 +{
-+	const char	*prefix = wrapped ? "\033Ptmux;\033\033]52;c;" : "\033]52;c;";
++	const char	*prefix = frame == INPUT_CLIPBOARD_DCS_ST ?
++			    "\033Ptmux;\033\033]52;c;" : "\033]52;c;";
 +	size_t		 head = strlen(prefix), i;
 +	char		*encoded, *out;
 +	wchar_t		 wc;
@@ -489,12 +508,12 @@ index 2fef558..7da84f3 100644
 +		return (0);
 +	wire += head;
 +	len -= head;
-+	if (!bell) {
++	if (frame != INPUT_CLIPBOARD_OSC_BEL) {
 +		if (wire[len - 1] != '\033')
 +			return (0);
 +		len--;
 +	}
-+	if (wrapped) {
++	if (frame == INPUT_CLIPBOARD_DCS_ST) {
 +		if (len != 0 && wire[len - 1] == '\007')
 +			len--;
 +		else if (len >= 3 && memcmp(wire + len - 3, "\033\033\\", 3) == 0)
@@ -512,29 +531,29 @@ index 2fef558..7da84f3 100644
 +	out = xmalloc(len / 4 * 3 + 1);
 +	size = b64_pton(encoded, (u_char *)out, len / 4 * 3 + 1);
 +	free(encoded);
-+	for (i = 0; size > 0 && i < (size_t)size; i += n) {
++	if (size <= 0)
++		goto invalid;
++	for (i = 0; i < (size_t)size; i += n) {
 +#ifdef HAVE_UTF8PROC
 +		n = utf8proc_mbtowc(&wc, out + i, size - i);
 +#else
 +		n = mbtowc(&wc, out + i, size - i);
 +#endif
 +		if (n <= 0 || n > 4 || wc == 0 || (u_int)wc > 0x10ffff ||
-+		    (wc >= 0xd800 && wc <= 0xdfff)) {
-+			free(out);
-+			return (0);
-+		}
-+	}
-+	if (size <= 0) {
-+		free(out);
-+		return (0);
++		    (wc >= 0xd800 && wc <= 0xdfff))
++			goto invalid;
 +	}
 +	*text = out;
 +	return (size);
++
++invalid:
++	free(out);
++	return (0);
 +}
 +
 +/* Clipboard writes belong to the bound pane, even during a redraw. */
 +static int
-+input_pane_clipboard(struct input_ctx *ictx, int wrapped)
++input_pane_clipboard(struct input_ctx *ictx, enum input_clipboard_frame frame)
 +{
 +	struct client	*c;
 +	size_t		 start = ictx->string_start;
@@ -542,8 +561,8 @@ index 2fef558..7da84f3 100644
 +	char		*text = NULL;
 +	int		 size = 0;
 +
-+	if (ictx->wp == NULL || start == 0 || start >= len ||
-+	    ictx->flags & INPUT_DISCARD || len - start > input_buffer_size)
++	if (ictx->wp == NULL || (ictx->flags & INPUT_DISCARD) ||
++	    start >= len || len - start > input_buffer_size + 1)
 +		return (0);
 +	TAILQ_FOREACH(c, &clients, entry) {
 +		if (c->pane_client == NULL || c->pane_client->touch ||
@@ -551,8 +570,8 @@ index 2fef558..7da84f3 100644
 +			continue;
 +		if (text == NULL) {
 +			size = input_clipboard_text((const char *)
-+			    EVBUFFER_DATA(ictx->since_ground) + start - 1,
-+			    len - start + 1, wrapped, ictx->ch == '\007', &text);
++			    EVBUFFER_DATA(ictx->since_ground) + start,
++			    len - start, frame, &text);
 +			if (size == 0)
 +				return (0);
 +		}
@@ -565,7 +584,7 @@ index 2fef558..7da84f3 100644
  /* Handle OSC 52 reply. */
  static void
  input_osc_52_reply(struct input_ctx *ictx, char clip)
-@@ -3435,7 +3505,7 @@ input_osc_52(struct input_ctx *ictx, const char *p)
+@@ -3435,7 +3513,7 @@ input_osc_52(struct input_ctx *ictx, const char *p)
  	} else {
  		/* Normal window. */
  		screen_write_start_pane(&ctx, wp, NULL);
@@ -574,7 +593,7 @@ index 2fef558..7da84f3 100644
  		screen_write_stop(&ctx);
  		events_fire_pane("pane-set-clipboard", wp);
  		paste_add(NULL, out, outlen);
-@@ -3598,6 +3668,11 @@ input_add_request(struct input_ctx *ictx, enum input_request_type type, int idx)
+@@ -3598,6 +3676,11 @@ input_add_request(struct input_ctx *ictx, enum input_request_type type, int idx)
  			continue;
  		if (loop->session == NULL || !session_has(loop->session, w))
  			continue;
@@ -729,10 +748,10 @@ index c7b1671..e0a5841 100644
  	  .scope = OPTIONS_TABLE_SESSION,
 diff --git a/pane-client.c b/pane-client.c
 new file mode 100644
-index 0000000..afac1cd
+index 0000000..7ae7e99
 --- /dev/null
 +++ b/pane-client.c
-@@ -0,0 +1,507 @@
+@@ -0,0 +1,508 @@
 +#include <sys/types.h>
 +#include <sys/stat.h>
 +
@@ -822,7 +841,8 @@ index 0000000..afac1cd
 +	int			 match;
 +
 +	if (args_has(args, 'W') + args_has(args, 'T') != 1) {
-+		cmdq_error(item, "unknown command: attach-pane without exactly one mode (-W or -T)");
++		cmdq_error(item, "unknown command: attach-pane "
++		    "without exactly one mode (-W or -T)");
 +		return (CMD_RETURN_ERROR);
 +	}
 +
@@ -1272,7 +1292,7 @@ index 6756252..a013d4c 100644
  	 * Do not attempt to resize windows which have no pane, they must be on
  	 * the way to destruction.
 diff --git a/screen-write.c b/screen-write.c
-index d7bc6b2..676b3fe 100644
+index d7bc6b2..5c36d68 100644
 --- a/screen-write.c
 +++ b/screen-write.c
 @@ -136,6 +136,25 @@ screen_write_set_client_cb(struct tty_ctx *ttyctx, struct client *c)
@@ -1305,7 +1325,7 @@ index d7bc6b2..676b3fe 100644
  		return (0);
  	if (wp->layout_cell == NULL)
  		return (0);
-+	/* Selection is a terminal effect; a repaint cannot reproduce it. */
++	/* A repaint cannot reproduce a clipboard write. */
 +	if (ttyctx->flags & TTY_CTX_SELECTION)
 +		return (1);
  
