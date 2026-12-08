@@ -111,6 +111,73 @@ index e23ca0a..fbd27b9 100644
  
  	if (entry == &cmd_last_pane_entry || args_has(args, 'l')) {
  		/*
+diff --git a/cmd-wait-for.c b/cmd-wait-for.c
+index 7326c75..53d10f2 100644
+--- a/cmd-wait-for.c
++++ b/cmd-wait-for.c
+@@ -34,8 +34,8 @@ const struct cmd_entry cmd_wait_for_entry = {
+ 	.name = "wait-for",
+ 	.alias = "wait",
+ 
+-	.args = { "EF:LSUlvw:", 1, 1, NULL },
+-	.usage = "[-ELSUlv] [-F format] [-w waiter] name",
++	.args = { "EF:LSUlrvw:", 1, 1, NULL },
++	.usage = "[-ELSUlrv] [-F format] [-w waiter] name",
+ 
+ 	.flags = 0,
+ 	.exec = cmd_wait_for_exec
+@@ -51,7 +51,7 @@ struct wait_event_item {
+ 	struct events_sink		*sink;
+ 	char				*name;
+ 	char				*filter;
+-	int				 verbose;
++	int				 verbose, repeat;
+ 	TAILQ_ENTRY(wait_event_item)	 entry;
+ };
+ static TAILQ_HEAD(, wait_event_item) wait_event_items =
+@@ -188,6 +188,10 @@ cmd_wait_for_exec(struct cmd *self, struct cmdq_item *item)
+ 
+ 	if (args_has(args, 'E'))
+ 		return (cmd_wait_for_event(item, name, args));
++	if (args_has(args, 'r')) {
++		cmdq_error(item, "-r requires -E");
++		return (CMD_RETURN_ERROR);
++	}
+ 
+ 	wc = RB_FIND(wait_channels, &wait_channels, &find);
+ 	if (args_has(args, 'l'))
+@@ -223,7 +227,7 @@ cmd_wait_for_event_print(struct wait_event_item *wei, struct event_payload *ep)
+ }
+ 
+ static void
+-cmd_wait_for_event_cb(__unused const char *name, struct event_payload *ep,
++cmd_wait_for_event_cb(const char *name, struct event_payload *ep,
+     void *item_data)
+ {
+ 	struct wait_event_item	*wei = item_data;
+@@ -247,6 +251,10 @@ cmd_wait_for_event_cb(__unused const char *name, struct event_payload *ep,
+ 			return;
+ 	}
+ 
++	if (wei->repeat) {
++		cmdq_print(wei->item, "%s", name);
++		return;
++	}
+ 	TAILQ_REMOVE(&wait_event_items, wei, entry);
+ 	cmdq_continue(wei->item);
+ 	cmd_wait_for_event_free(wei);
+@@ -286,8 +294,11 @@ cmd_wait_for_event(struct cmdq_item *item, const char *name, struct args *args)
+ 	wei->name = xstrdup(name);
+ 	wei->filter = (filter != NULL ? xstrdup(filter) : NULL);
+ 	wei->verbose = args_has(args, 'v');
++	wei->repeat = args_has(args, 'r');
+ 	wei->sink = events_add_sink(name, cmd_wait_for_event_cb, wei);
+ 	TAILQ_INSERT_TAIL(&wait_event_items, wei, entry);
++	if (wei->repeat)
++		cmdq_print(item, "ready");
+ 
+ 	return (CMD_RETURN_WAIT);
+ }
 diff --git a/cmd.c b/cmd.c
 index 64fc0bb..f32d577 100644
 --- a/cmd.c
@@ -159,22 +226,45 @@ index 64fc0bb..f32d577 100644
  
  	if (wlp != NULL)
 diff --git a/configure.ac b/configure.ac
-index 9b325bc..6109b46 100644
+index 9b325bc..132413e 100644
 --- a/configure.ac
 +++ b/configure.ac
 @@ -1,6 +1,6 @@
  # configure.ac
  
 -AC_INIT([tmux], 3.8)
-+AC_INIT([tmux], 3.8-skid2)
++AC_INIT([tmux], 3.8-skid3)
  AC_PREREQ([2.60])
  
  AC_CONFIG_AUX_DIR(etc)
 diff --git a/format.c b/format.c
-index 26a64f9..ccd5b39 100644
+index 26a64f9..39de747 100644
 --- a/format.c
 +++ b/format.c
-@@ -2584,6 +2584,15 @@ format_cb_pane_pid(struct format_tree *ft)
+@@ -953,6 +953,13 @@ format_cb_start_path(struct format_tree *ft)
+ 	return (xstrdup(wp->cwd));
+ }
+ 
++/* Callback for pane_codex_status. */
++static void *
++format_cb_codex_status(struct format_tree *ft)
++{
++	return (input_codex_status(ft->wp));
++}
++
+ /* Callback for pane_current_command. */
+ static void *
+ format_cb_current_command(struct format_tree *ft)
+@@ -963,6 +970,8 @@ format_cb_current_command(struct format_tree *ft)
+ 	if (wp == NULL || wp->shell == NULL)
+ 		return (NULL);
+ 
++	/* Inventory can observe another foreground without reading its status. */
++	input_codex_foreground(wp, 0);
+ 	cmd = osdep_get_name(wp->fd, wp->tty);
+ 	if (cmd == NULL || *cmd == '\0') {
+ 		free(cmd);
+@@ -2584,6 +2593,15 @@ format_cb_pane_pid(struct format_tree *ft)
  	return (NULL);
  }
  
@@ -190,7 +280,17 @@ index 26a64f9..ccd5b39 100644
  /* Callback for pane_pipe. */
  static void *
  format_cb_pane_pipe(struct format_tree *ft)
-@@ -3951,6 +3960,9 @@ static const struct format_table_entry format_table[] = {
+@@ -3849,6 +3867,9 @@ static const struct format_table_entry format_table[] = {
+ 	{ "pane_command_status", FORMAT_TABLE_STRING,
+ 	  format_cb_pane_command_status
+ 	},
++	{ "pane_codex_status", FORMAT_TABLE_STRING,
++	  format_cb_codex_status
++	},
+ 	{ "pane_current_command", FORMAT_TABLE_STRING,
+ 	  format_cb_current_command
+ 	},
+@@ -3951,6 +3972,9 @@ static const struct format_table_entry format_table[] = {
  	{ "pane_search_string", FORMAT_TABLE_STRING,
  	  format_cb_pane_search_string
  	},
@@ -214,10 +314,26 @@ index 4cade4e..da59a96 100644
  	if (!input_key_get_mouse(s, m, x, y, &buf, &len))
  		return;
 diff --git a/input.c b/input.c
-index 2fef558..900ce68 100644
+index 2fef558..2acc54c 100644
 --- a/input.c
 +++ b/input.c
-@@ -57,6 +57,12 @@ enum input_end_type {
+@@ -17,6 +17,7 @@
+  */
+ 
+ #include <sys/types.h>
++#include <sys/stat.h>
+ 
+ #include <netinet/in.h>
+ 
+@@ -25,6 +26,7 @@
+ #include <stdlib.h>
+ #include <string.h>
+ #include <time.h>
++#include <unistd.h>
+ 
+ #include "tmux.h"
+ 
+@@ -57,6 +59,12 @@ enum input_end_type {
  	INPUT_END_BEL
  };
  
@@ -230,7 +346,21 @@ index 2fef558..900ce68 100644
  /* Request sent by a pane. */
  struct input_request {
  	struct client			*c;
-@@ -144,6 +150,7 @@ struct input_ctx {
+@@ -103,6 +111,13 @@ struct input_ctx {
+ 	struct colour_palette	       *palette;
+ 	struct client		       *c;
+ 
++	/* Root, startup/trust, startup/hooks, startup/update. This parser dies on respawn. */
++	const char		       *codex[4];
++	pid_t				codex_pgrp;
++	uint64_t			codex_birth;
++	dev_t				codex_device;
++	ino_t				codex_inode;
++
+ 	struct input_cell		cell;
+ 	struct input_cell		old_cell;
+ 	u_int				old_cx;
+@@ -144,6 +159,7 @@ struct input_ctx {
  	 * control clients on connection.
  	 */
  	struct evbuffer			*since_ground;
@@ -238,7 +368,7 @@ index 2fef558..900ce68 100644
  	struct event			 ground_timer;
  };
  
-@@ -169,6 +176,8 @@ static void	input_osc_10(struct input_ctx *, const char *);
+@@ -169,6 +185,8 @@ static void	input_osc_10(struct input_ctx *, const char *);
  static void	input_osc_11(struct input_ctx *, const char *);
  static void	input_osc_12(struct input_ctx *, const char *);
  static void	input_osc_52(struct input_ctx *, const char *);
@@ -247,7 +377,7 @@ index 2fef558..900ce68 100644
  static void	input_osc_104(struct input_ctx *, const char *);
  static void	input_osc_110(struct input_ctx *, const char *);
  static void	input_osc_111(struct input_ctx *, const char *);
-@@ -178,12 +187,9 @@ static void	input_osc_133(struct input_ctx *, const char *);
+@@ -178,12 +196,9 @@ static void	input_osc_133(struct input_ctx *, const char *);
  /* Transition entry/exit handlers. */
  static void	input_clear(struct input_ctx *);
  static void	input_ground(struct input_ctx *);
@@ -261,7 +391,7 @@ index 2fef558..900ce68 100644
  static void	input_exit_rename(struct input_ctx *);
  
  /* Input state handlers. */
-@@ -441,7 +447,7 @@ static const struct input_state input_state_csi_ignore = {
+@@ -441,7 +456,7 @@ static const struct input_state input_state_csi_ignore = {
  /* dcs_enter state definition. */
  static const struct input_state input_state_dcs_enter = {
  	"dcs_enter",
@@ -270,7 +400,7 @@ index 2fef558..900ce68 100644
  	input_state_dcs_enter_table
  };
  
-@@ -483,28 +489,28 @@ static const struct input_state input_state_dcs_ignore = {
+@@ -483,28 +498,28 @@ static const struct input_state input_state_dcs_ignore = {
  /* osc_string state definition. */
  static const struct input_state input_state_osc_string = {
  	"osc_string",
@@ -303,7 +433,90 @@ index 2fef558..900ce68 100644
  	input_state_consume_st_table
  };
  
-@@ -943,6 +949,7 @@ input_reset(struct input_ctx *ictx, int clear)
+@@ -899,6 +914,82 @@ input_init(struct window_pane *wp, struct bufferevent *bev,
+ 	return (ictx);
+ }
+ 
++void
++input_codex_clear(struct input_ctx *ictx)
++{
++	if (ictx != NULL && ictx->codex_birth != 0) {
++		ictx->codex_birth = 0;
++		memset(ictx->codex, 0, sizeof ictx->codex);
++		events_fire_pane("pane-program-status", ictx->wp);
++	}
++}
++
++/* An observed handoff retires the report, even if the original job returns. */
++static pid_t
++input_codex_pgrp(struct input_ctx *ictx)
++{
++	pid_t	pid = tcgetpgrp(ictx->wp->fd);
++
++	if (pid > 0 && pid != ictx->codex_pgrp)
++		input_codex_clear(ictx);
++	return (pid);
++}
++
++/* A report belongs to the foreground sampled when its bytes are parsed. */
++int
++input_codex_foreground(struct window_pane *wp, int report)
++{
++	struct input_ctx	*ictx;
++	struct stat		 image;
++	pid_t			 pid;
++	uint64_t		 birth;
++
++	if (wp == NULL || (ictx = wp->ictx) == NULL ||
++	    (ictx->codex_birth == 0 && !report))
++		return (0);
++	pid = input_codex_pgrp(ictx);
++	if (pid <= 0 || (birth = osdep_process_image(pid, &image)) == 0 ||
++	    pid != input_codex_pgrp(ictx)) {
++		/* An unstamped update supersedes our evidence. A failed read does not. */
++		if (report)
++			input_codex_clear(ictx);
++		return (0);
++	}
++	if (birth != ictx->codex_birth || image.st_dev != ictx->codex_device ||
++	    image.st_ino != ictx->codex_inode)
++		input_codex_clear(ictx);
++	if (report) {
++		ictx->codex_pgrp = pid;
++		ictx->codex_birth = birth;
++		ictx->codex_device = image.st_dev;
++		ictx->codex_inode = image.st_ino;
++	}
++	return (ictx->codex_birth != 0);
++}
++
++char *
++input_codex_status(struct window_pane *wp)
++{
++	const char	*main = "unknown", *dialog = "none";
++	char		*value;
++	u_int		 i;
++
++	if (wp == NULL)
++		return (NULL);
++	if (input_codex_foreground(wp, 0)) {
++		if (wp->ictx->codex[0] != NULL)
++			main = wp->ictx->codex[0];
++		for (i = 1; i < nitems(wp->ictx->codex); i++) {
++			if (wp->ictx->codex[i] != NULL) {
++				dialog = wp->ictx->codex[i];
++				break;
++			}
++		}
++	}
++	xasprintf(&value, "%s,%s", main, dialog);
++	return (value);
++}
++
+ /* Destroy input parser. */
+ void
+ input_free(struct input_ctx *ictx)
+@@ -943,6 +1034,7 @@ input_reset(struct input_ctx *ictx, int clear)
  	}
  
  	input_clear(ictx);
@@ -311,7 +524,16 @@ index 2fef558..900ce68 100644
  
  	ictx->state = &input_state_ground;
  	ictx->flags = 0;
-@@ -1452,7 +1459,8 @@ input_esc_dispatch(struct input_ctx *ictx)
+@@ -1049,6 +1141,8 @@ input_parse_buffer(struct window_pane *wp, const u_char *buf, size_t len)
+ 	if (len == 0)
+ 		return;
+ 
++	if (ictx->codex_birth != 0)
++		input_codex_pgrp(ictx);
+ 	wp->output_generation++;
+ 	window_update_activity(wp->window);
+ 	if (~wp->flags & PANE_ACTIVITY) {
+@@ -1452,7 +1546,8 @@ input_esc_dispatch(struct input_ctx *ictx)
  		ictx->cell.g1set = 0;
  		break;
  	case INPUT_ESC_ST:
@@ -321,7 +543,7 @@ index 2fef558..900ce68 100644
  		break;
  	}
  
-@@ -1957,6 +1965,8 @@ input_csi_dispatch_rm_private(struct input_ctx *ictx)
+@@ -1957,6 +2052,8 @@ input_csi_dispatch_rm_private(struct input_ctx *ictx)
  		case 1001:
  		case 1002:
  		case 1003:
@@ -330,7 +552,7 @@ index 2fef558..900ce68 100644
  			screen_write_mode_clear(sctx, ALL_MOUSE_MODES);
  			break;
  		case 1004:
-@@ -2024,9 +2034,13 @@ input_csi_dispatch_sm_private(struct input_ctx *ictx)
+@@ -2024,9 +2121,13 @@ input_csi_dispatch_sm_private(struct input_ctx *ictx)
  	struct screen_write_ctx	*sctx = &ictx->ctx;
  	struct grid_cell	*gc = &ictx->cell.cell;
  	u_int			 i;
@@ -345,7 +567,7 @@ index 2fef558..900ce68 100644
  		case -1:
  			break;
  		case 1:		/* DECCKM */
-@@ -2051,16 +2065,13 @@ input_csi_dispatch_sm_private(struct input_ctx *ictx)
+@@ -2051,16 +2152,13 @@ input_csi_dispatch_sm_private(struct input_ctx *ictx)
  			screen_write_mode_set(sctx, MODE_CURSOR);
  			break;
  		case 1000:
@@ -366,7 +588,7 @@ index 2fef558..900ce68 100644
  			break;
  		case 1004:
  			screen_write_mode_set(sctx, MODE_FOCUSON);
-@@ -2534,16 +2545,19 @@ input_end_bel(struct input_ctx *ictx)
+@@ -2534,16 +2632,19 @@ input_end_bel(struct input_ctx *ictx)
  	log_debug("%s", __func__);
  
  	ictx->input_end = INPUT_END_BEL;
@@ -388,7 +610,7 @@ index 2fef558..900ce68 100644
  	input_clear(ictx);
  	input_start_ground_timer(ictx);
  	ictx->flags &= ~INPUT_LAST;
-@@ -2626,7 +2640,8 @@ input_dcs_dispatch(struct input_ctx *ictx)
+@@ -2626,7 +2727,8 @@ input_dcs_dispatch(struct input_ctx *ictx)
  	size_t			 len = ictx->input_len;
  	const char		 prefix[] = "tmux;";
  	const u_int		 prefixlen = (sizeof prefix) - 1;
@@ -398,7 +620,7 @@ index 2fef558..900ce68 100644
  #ifdef ENABLE_SIXEL
  	struct window		*w;
  	struct sixel_image	*si;
-@@ -2670,30 +2685,24 @@ input_dcs_dispatch(struct input_ctx *ictx)
+@@ -2670,28 +2772,90 @@ input_dcs_dispatch(struct input_ctx *ictx)
  		 */
  	}
  
@@ -427,20 +649,82 @@ index 2fef558..900ce68 100644
  }
  
 -/* OSC string started. */
--static void
++/* Adapt tmux 434ab3a's OSC 7501 reader to Codex's root and scoped dialogs. */
+ static void
 -input_enter_osc(struct input_ctx *ictx)
 -{
 -	log_debug("%s", __func__);
--
++input_osc_7501(struct input_ctx *ictx, char *p)
++{
++	static const struct {
++		const char *state, *kind, *id, *value;
++		u_int slot;
++	} reports[] = {
++		{ "idle", "", "", "idle", 0 },
++		{ "working", "", "", "working", 0 },
++		{ "done", "", "", "done", 0 },
++		{ "error", "", "", "error", 0 },
++		{ "blocked", "permission", "", "permission", 0 },
++		{ "blocked", "question", "", "question", 0 },
++		{ "blocked", "auth", "", "auth", 0 },
++		{ "blocked", "permission", "startup/trust", "permission", 1 },
++		{ "blocked", "permission", "startup/hooks", "permission", 2 },
++		{ "blocked", "question", "startup/update", "question", 3 },
++		{ "clear", "", "", NULL, 0 },
++		{ "clear", "", "startup/trust", NULL, 1 },
++		{ "clear", "", "startup/hooks", NULL, 2 },
++		{ "clear", "", "startup/update", NULL, 3 }
++	};
++	struct window_pane	*wp = ictx->wp;
++	const char		*id = "", *app = "", *kind = "", *state = "";
++	char			*field, *v;
++	u_int			 i, slot;
+ 
 -	input_clear(ictx);
 -	input_start_ground_timer(ictx);
 -	ictx->flags &= ~INPUT_LAST;
--}
--
++	if (strcmp(p, "?") == 0) {
++		input_reply(ictx, 1, "\033]7501;?\033\\");
++		return;
++	}
++	while ((field = strsep(&p, ":")) != NULL) {
++		v = strchr(field, '=');
++		if (v == NULL)
++			return;
++		*v++ = '\0';
++		if (strcmp(field, "state") == 0)
++			state = v;
++		else if (strcmp(field, "kind") == 0)
++			kind = v;
++		else if (strcmp(field, "app") == 0)
++			app = v;
++		else if (strcmp(field, "id") == 0)
++			id = v;
++	}
++	if (strcmp(app, "codex") != 0 && (*app != '\0' || strcmp(state, "clear") != 0))
++		return;
++	for (i = 0; i < nitems(reports); i++) {
++		if (strcmp(id, reports[i].id) == 0 && strcmp(state, reports[i].state) == 0 &&
++		    strcmp(kind, reports[i].kind) == 0)
++			break;
++	}
++	if (i == nitems(reports) || wp == NULL ||
++	    (reports[i].value == NULL && ictx->codex_birth == 0))
++		return;
++	if (!input_codex_foreground(wp, 1))
++		return;
++	slot = reports[i].slot;
++	if (ictx->codex[slot] != reports[i].value) {
++		ictx->codex[slot] = reports[i].value;
++		events_fire_pane("pane-program-status", wp);
++	}
++	if (ictx->codex[0] == NULL && ictx->codex[1] == NULL &&
++	    ictx->codex[2] == NULL && ictx->codex[3] == NULL)
++		ictx->codex_birth = 0;
+ }
+ 
  /* OSC terminator (ST) received. */
- static void
- input_exit_osc(struct input_ctx *ictx)
-@@ -2703,8 +2712,10 @@ input_exit_osc(struct input_ctx *ictx)
+@@ -2703,8 +2867,10 @@ input_exit_osc(struct input_ctx *ictx)
  	u_char			*p = ictx->input_buf;
  	u_int			 option;
  
@@ -452,7 +736,16 @@ index 2fef558..900ce68 100644
  	if (ictx->input_len < 1 || *p < '0' || *p > '9')
  		return;
  
-@@ -2778,17 +2789,6 @@ input_exit_osc(struct input_ctx *ictx)
+@@ -2772,23 +2938,15 @@ input_exit_osc(struct input_ctx *ictx)
+ 	case 133:
+ 		input_osc_133(ictx, p);
+ 		break;
++	case 7501:
++		input_osc_7501(ictx, (char *)p);
++		break;
+ 	default:
+ 		log_debug("%s: unknown '%u'", __func__, option);
+ 		break;
  	}
  }
  
@@ -470,7 +763,7 @@ index 2fef558..900ce68 100644
  /* APC terminator (ST) received. */
  static void
  input_exit_apc(struct input_ctx *ictx)
-@@ -2809,17 +2809,6 @@ input_exit_apc(struct input_ctx *ictx)
+@@ -2809,17 +2967,6 @@ input_exit_apc(struct input_ctx *ictx)
  	}
  }
  
@@ -488,7 +781,7 @@ index 2fef558..900ce68 100644
  /* Rename terminator (ST) received. */
  static void
  input_exit_rename(struct input_ctx *ictx)
-@@ -3336,6 +3325,95 @@ input_osc_133(struct input_ctx *ictx, const char *p)
+@@ -3336,6 +3483,95 @@ input_osc_133(struct input_ctx *ictx, const char *p)
  	}
  }
  
@@ -584,7 +877,7 @@ index 2fef558..900ce68 100644
  /* Handle OSC 52 reply. */
  static void
  input_osc_52_reply(struct input_ctx *ictx, char clip)
-@@ -3435,7 +3513,7 @@ input_osc_52(struct input_ctx *ictx, const char *p)
+@@ -3435,7 +3671,7 @@ input_osc_52(struct input_ctx *ictx, const char *p)
  	} else {
  		/* Normal window. */
  		screen_write_start_pane(&ctx, wp, NULL);
@@ -593,7 +886,7 @@ index 2fef558..900ce68 100644
  		screen_write_stop(&ctx);
  		events_fire_pane("pane-set-clipboard", wp);
  		paste_add(NULL, out, outlen);
-@@ -3598,6 +3676,11 @@ input_add_request(struct input_ctx *ictx, enum input_request_type type, int idx)
+@@ -3598,6 +3834,11 @@ input_add_request(struct input_ctx *ictx, enum input_request_type type, int idx)
  			continue;
  		if (loop->session == NULL || !session_has(loop->session, w))
  			continue;
@@ -727,7 +1020,7 @@ index 74c3c29..ca90623 100644
  void
  layout_resize_pane_to(struct window_pane *wp, enum layout_type type,
 diff --git a/options-table.c b/options-table.c
-index c7b1671..e0a5841 100644
+index c7b1671..931a6ea 100644
 --- a/options-table.c
 +++ b/options-table.c
 @@ -948,6 +948,15 @@ const struct options_table_entry options_table[] = {
@@ -746,6 +1039,97 @@ index c7b1671..e0a5841 100644
  	{ .name = "prefix",
  	  .type = OPTIONS_TABLE_KEY,
  	  .scope = OPTIONS_TABLE_SESSION,
+@@ -2024,6 +2033,8 @@ const struct options_table_entry options_table[] = {
+ 	    "Run when a pane exits a mode."),
+ 	OPTIONS_TABLE_PANE_HOOK("pane-moved", "",
+ 	    "Run when a pane is moved to another window."),
++	OPTIONS_TABLE_PANE_HOOK("pane-program-status", "",
++	    "Run when the pane program status changes."),
+ 	OPTIONS_TABLE_PANE_HOOK("pane-prompt-closed", "",
+ 	    "Run when a prompt in a pane is closed."),
+ 	OPTIONS_TABLE_PANE_HOOK("pane-prompt-opened", "",
+diff --git a/osdep-darwin.c b/osdep-darwin.c
+index 79090d9..9d3f8a5 100644
+--- a/osdep-darwin.c
++++ b/osdep-darwin.c
+@@ -19,6 +19,7 @@
+ #include <sys/cdefs.h>
+ #include <sys/types.h>
+ #include <sys/sysctl.h>
++#include <sys/stat.h>
+ 
+ #include <AvailabilityMacros.h>
+ #if MAC_OS_X_VERSION_MIN_REQUIRED >= 1050
+@@ -30,10 +31,24 @@
+ 
+ #include "compat.h"
+ 
++uint64_t		 osdep_process_image(pid_t, struct stat *);
+ char			*osdep_get_name(int, char *);
+ char			*osdep_get_cwd(int);
+ struct event_base	*osdep_event_init(void);
+ 
++/* Process birth in microseconds and the file at its current executable path. */
++uint64_t
++osdep_process_image(pid_t pid, struct stat *image)
++{
++	struct proc_bsdinfo	 info;
++	char			 path[PROC_PIDPATHINFO_MAXSIZE];
++
++	if (proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, sizeof info) != sizeof info ||
++	    proc_pidpath(pid, path, sizeof path) <= 0 || stat(path, image) != 0)
++		return (0);
++	return (info.pbi_start_tvsec * 1000000ULL + info.pbi_start_tvusec);
++}
++
+ char *
+ osdep_get_name(int fd, __unused char *tty)
+ {
+diff --git a/osdep-linux.c b/osdep-linux.c
+index 7dbab1f..55c2464 100644
+--- a/osdep-linux.c
++++ b/osdep-linux.c
+@@ -22,10 +22,40 @@
+ 
+ #include <stdio.h>
+ #include <stdlib.h>
++#include <string.h>
+ #include <unistd.h>
+ 
+ #include "tmux.h"
+ 
++/* Process birth in clock ticks and the executable actually mapped by pid. */
++uint64_t
++osdep_process_image(pid_t pid, struct stat *image)
++{
++	char	 path[64], *line = NULL, *field;
++	FILE	*f;
++	size_t	 size = 0;
++	uint64_t birth = 0;
++	int	 i;
++
++	snprintf(path, sizeof path, "/proc/%ld/exe", (long)pid);
++	if (stat(path, image) != 0)
++		return (0);
++	snprintf(path, sizeof path, "/proc/%ld/stat", (long)pid);
++	if ((f = fopen(path, "r")) == NULL)
++		return (0);
++	if (getdelim(&line, &size, '\0', f) != -1) {
++		/* Field 2 is parenthesized and may itself contain ')'. */
++		field = strrchr(line, ')');
++		for (i = 3; i <= 22 && field != NULL; i++)
++			field = strchr(field + 1, ' ');
++		if (field != NULL)
++			birth = strtoull(field + 1, NULL, 10);
++	}
++	free(line);
++	fclose(f);
++	return (birth);
++}
++
+ char *
+ osdep_get_name(int fd, __unused char *tty)
+ {
 diff --git a/pane-client.c b/pane-client.c
 new file mode 100644
 index 0000000..7ae7e99
@@ -1794,7 +2178,7 @@ index 9508809..dbc9992 100644
  	if (c->flags & (CLIENT_CONTROL|CLIENT_TERMINAL))
  		events_fire_client("client-created", c);
 diff --git a/server-fn.c b/server-fn.c
-index e9db5a8..1e09c91 100644
+index e9db5a8..2d8735c 100644
 --- a/server-fn.c
 +++ b/server-fn.c
 @@ -121,7 +121,10 @@ server_redraw_window(struct window *w)
@@ -1809,8 +2193,16 @@ index e9db5a8..1e09c91 100644
  		    c->session->curw != NULL &&
  		    c->session->curw->window == w)
  			server_redraw_client(c);
+@@ -362,6 +365,7 @@ server_destroy_pane(struct window_pane *wp, int notify)
+ 	u_int			 sx = screen_size_x(&wp->base);
+ 	u_int			 sy = screen_size_y(&wp->base);
+ 
++	input_codex_clear(wp->ictx);
+ 	if (wp->fd != -1) {
+ #ifdef HAVE_UTEMPTER
+ 		utempter_remove_record(wp->fd);
 diff --git a/spawn.c b/spawn.c
-index 801288a..c5a8dc7 100644
+index 801288a..d2b963f 100644
 --- a/spawn.c
 +++ b/spawn.c
 @@ -28,6 +28,8 @@
@@ -1822,7 +2214,15 @@ index 801288a..c5a8dc7 100644
  /*
   * Set up the environment and create a new window and pane or a new pane.
   *
-@@ -404,6 +406,12 @@ spawn_pane(struct spawn_context *sc, char **cause)
+@@ -328,6 +330,7 @@ spawn_pane(struct spawn_context *sc, char **cause)
+ 		window_pane_reset_mode_all(sc->wp0);
+ 		screen_reinit(&sc->wp0->base, 0);
+ 		if (sc->wp0->ictx != NULL) {
++			input_codex_clear(sc->wp0->ictx);
+ 			input_free(sc->wp0->ictx);
+ 			sc->wp0->ictx = NULL;
+ 		}
+@@ -404,6 +407,12 @@ spawn_pane(struct spawn_context *sc, char **cause)
  		new_wp->argv = cmd_copy_argv(argc, argv);
  	}
  
@@ -1835,11 +2235,61 @@ index 801288a..c5a8dc7 100644
  	/* Create an environment for this pane. */
  	child = environ_for_session(s, 0);
  	if (sc->environ != NULL)
+diff --git a/tmux.1 b/tmux.1
+index b307484..3a02bee 100644
+--- a/tmux.1
++++ b/tmux.1
+@@ -6543,6 +6543,8 @@ Run when a pane enters a mode.
+ Run when a pane exits a mode.
+ .It pane\-moved
+ Run when a pane is moved to another window.
++.It pane\-program\-status
++Run when the foreground Codex status in a pane changes.
+ .It pane\-prompt\-closed
+ Run when a prompt in a pane is closed.
+ .It pane\-prompt\-opened
+@@ -7432,6 +7434,7 @@ The following variables are available, where appropriate:
+ .It Li "pane_command_running" Ta "" Ta "1 if an OSC 133 command is running"
+ .It Li "pane_command_start_time" Ta "" Ta "Time current or most recent OSC 133 command started"
+ .It Li "pane_command_status" Ta "" Ta "Exit status from most recent OSC 133 command"
++.It Li "pane_codex_status" Ta "" Ta "Foreground Codex main and startup dialog status, comma separated"
+ .It Li "pane_current_command" Ta "" Ta "Current command if available"
+ .It Li "pane_current_path" Ta "" Ta "Current path if available"
+ .It Li "pane_dead" Ta "" Ta "1 if pane is dead"
+@@ -8848,7 +8851,7 @@ or the current pane if omitted) after the command finishes.
+ If the command fails, the exit status is also displayed.
+ .Tg wait
+ .It Xo Ic wait\-for
+-.Op Fl ELSUlv
++.Op Fl ELSUlrv
+ .Op Fl F Ar format
+ .Op Fl w Ar waiter
+ .Ar name
+@@ -8888,6 +8891,11 @@ If
+ is given, event payload keys are printed (whether or not
+ .Ar format
+ is true).
++With
++.Fl Er ,
++the client prints
++.Ql ready
++after registering, then prints the event name for each matching event.
+ .Pp
+ .Fl l
+ list the waiters for
 diff --git a/tmux.h b/tmux.h
-index b53dae8..f698c40 100644
+index b53dae8..83deb3b 100644
 --- a/tmux.h
 +++ b/tmux.h
-@@ -1302,6 +1302,7 @@ struct visible_ranges {
+@@ -38,6 +38,7 @@
+ 
+ extern char   **environ;
+ 
++struct stat;
+ struct args;
+ struct args_command_state;
+ struct client;
+@@ -1302,6 +1303,7 @@ struct visible_ranges {
  
  /* Child window structure. */
  struct window_pane {
@@ -1847,7 +2297,7 @@ index b53dae8..f698c40 100644
  	u_int		 id;
  	int		 references;
  	u_int		 active_point;
-@@ -1684,6 +1685,7 @@ RB_HEAD(sessions, session);
+@@ -1684,6 +1686,7 @@ RB_HEAD(sessions, session);
  
  /* Mouse input. */
  struct mouse_event {
@@ -1855,7 +2305,7 @@ index b53dae8..f698c40 100644
  	int		valid;
  	int		ignore;
  
-@@ -1865,6 +1867,8 @@ struct tty_ctx {
+@@ -1865,6 +1868,8 @@ struct tty_ctx {
  #define TTY_CTX_OVERLAY_SYNC 0x10
  #define TTY_CTX_CELL_INVALIDATE 0x20
  #define TTY_CTX_PANE_OBSCURED 0x40
@@ -1864,7 +2314,7 @@ index b53dae8..f698c40 100644
  
  	union {
  		u_int			 n;
-@@ -2066,6 +2070,7 @@ struct cmd_entry {
+@@ -2066,6 +2071,7 @@ struct cmd_entry {
  #define CMD_CLIENT_CFLAG 0x8
  #define CMD_CLIENT_TFLAG 0x10
  #define CMD_CLIENT_CANFAIL 0x20
@@ -1872,7 +2322,7 @@ index b53dae8..f698c40 100644
  	int		 flags;
  
  	enum cmd_retval	 (*exec)(struct cmd *, struct cmdq_item *);
-@@ -2208,7 +2213,33 @@ typedef void (*overlay_free_cb)(struct client *, void *);
+@@ -2208,7 +2214,33 @@ typedef void (*overlay_free_cb)(struct client *, void *);
  typedef void (*overlay_resize_cb)(struct client *, void *);
  
  /* Client connection. */
@@ -1906,7 +2356,7 @@ index b53dae8..f698c40 100644
  	const char		*name;
  	struct tmuxpeer		*peer;
  	const char		*user;
-@@ -2259,6 +2290,7 @@ struct client {
+@@ -2259,6 +2291,7 @@ struct client {
  
  	struct event		 exit_timer;
  	u_int			 click_button;
@@ -1914,7 +2364,7 @@ index b53dae8..f698c40 100644
  	struct mouse_event	 click_event;
  
  	struct status_line	 status;
-@@ -2308,6 +2340,7 @@ struct client {
+@@ -2308,6 +2341,7 @@ struct client {
  #define CLIENT_WRITE_ACK 0x4000000000ULL
  #define CLIENT_NO_DETACH_ON_DESTROY 0x8000000000ULL
  #define CLIENT_CONTROL_DISCARD 0x10000000000ULL
@@ -1922,7 +2372,7 @@ index b53dae8..f698c40 100644
  #define CLIENT_ALLREDRAWFLAGS		\
  	(CLIENT_REDRAWWINDOW|		\
  	 CLIENT_REDRAWSTATUS|		\
-@@ -3320,6 +3353,19 @@ void	 server_add_accept(int);
+@@ -3320,6 +3354,19 @@ void	 server_add_accept(int);
  void printflike(1, 2) server_add_message(const char *, ...);
  int	 server_create_socket(uint64_t, char **);
  
@@ -1942,7 +2392,7 @@ index b53dae8..f698c40 100644
  /* server-client.c */
  u_int	 server_client_how_many(void);
  void	 server_client_set_overlay(struct client *, u_int, overlay_check_cb,
-@@ -3333,6 +3379,7 @@ void	 server_client_overlay_range(u_int, u_int, u_int, u_int, u_int, u_int,
+@@ -3333,6 +3380,7 @@ void	 server_client_overlay_range(u_int, u_int, u_int, u_int, u_int, u_int,
  void	 server_client_set_key_table(struct client *, const char *);
  const char *server_client_get_key_table(struct client *);
  int	 server_client_check_nested(struct client *);
@@ -1950,7 +2400,17 @@ index b53dae8..f698c40 100644
  int	 server_client_handle_key(struct client *, struct key_event *);
  int	 server_client_handle_key_after(struct client *, struct key_event *,
  	     struct cmdq_item *, struct cmdq_item **);
-@@ -3646,7 +3693,7 @@ void	 screen_write_collect_add(struct screen_write_ctx *,
+@@ -3442,6 +3490,9 @@ struct input_ctx *input_init(struct window_pane *, struct bufferevent *,
+ void	 input_free(struct input_ctx *);
+ void	 input_reset(struct input_ctx *, int);
+ struct evbuffer *input_pending(struct input_ctx *);
++void	 input_codex_clear(struct input_ctx *);
++int	 input_codex_foreground(struct window_pane *, int);
++char	*input_codex_status(struct window_pane *);
+ void	 input_parse_pane(struct window_pane *);
+ void	 input_parse_buffer(struct window_pane *, const u_char *, size_t);
+ void	 input_parse_screen(struct input_ctx *, struct screen *,
+@@ -3646,7 +3697,7 @@ void	 screen_write_collect_add(struct screen_write_ctx *,
  	     const struct grid_cell *);
  void	 screen_write_cell(struct screen_write_ctx *, const struct grid_cell *);
  void	 screen_write_setselection(struct screen_write_ctx *, const char *,
@@ -1959,7 +2419,7 @@ index b53dae8..f698c40 100644
  void	 screen_write_rawstring(struct screen_write_ctx *, u_char *, u_int,
  	     int);
  #ifdef ENABLE_SIXEL
-@@ -3877,6 +3924,7 @@ int		 layout_cell_has_tiled_child(struct layout_cell *);
+@@ -3877,6 +3928,7 @@ int		 layout_cell_has_tiled_child(struct layout_cell *);
  int		 layout_add_horizontal_border(struct layout_cell *,
  		     struct layout_cell *, int);
  void		 layout_fix_offsets(struct window *);
@@ -1967,6 +2427,18 @@ index b53dae8..f698c40 100644
  void		 layout_fix_panes(struct window *, struct window_pane *);
  void		 layout_resize_adjust(struct window *, struct layout_cell *,
  		     enum layout_type, int);
+@@ -4144,6 +4196,11 @@ char		*utf8_rpadcstr(const char *, u_int);
+ int		 utf8_cstrhas(const char *, const struct utf8_data *);
+ 
+ /* osdep-*.c */
++#if defined(__linux__) || defined(__APPLE__)
++uint64_t	 osdep_process_image(pid_t, struct stat *);
++#else
++#define osdep_process_image(pid, image) 0
++#endif
+ char		*osdep_get_name(int, char *);
+ char		*osdep_get_cwd(int);
+ struct event_base *osdep_event_init(void);
 diff --git a/tty-keys.c b/tty-keys.c
 index 7125dca..3cb4d79 100644
 --- a/tty-keys.c
