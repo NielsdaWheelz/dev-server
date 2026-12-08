@@ -150,9 +150,15 @@ class AgyFleetTests(unittest.TestCase):
         expected = shell(revision, ROOT)
         self.assertEqual(expected.returncode, 0, expected.stderr)
         self.assertEqual(shell(revision, copy).stdout, expected.stdout)
-        router = copy / "assets/routers/agy-observer"
-        router.write_bytes(router.read_bytes() + b"\n")
-        self.assertNotEqual(shell(revision, copy).stdout, expected.stdout)
+        for dependency in ("assets/routers/agy-observer", "assets/memory/profile-env.sh"):
+            with self.subTest(dependency=dependency):
+                path = copy / dependency
+                contents = path.read_bytes()
+                path.write_bytes(contents + b"\n")
+                current = shell(revision, copy)
+                self.assertEqual(current.returncode, 0, current.stderr)
+                self.assertNotEqual(current.stdout, expected.stdout)
+                path.write_bytes(contents)
 
     @unittest.skipUnless(os.environ.get("SKID_FLEET_TEST_BINARY"), "set SKID_FLEET_TEST_BINARY to the candidate")
     def test_hub_installs_only_a_valid_composed_candidate(self):
