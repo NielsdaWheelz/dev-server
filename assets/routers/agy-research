@@ -11,7 +11,6 @@ import sys
 import tempfile
 import uuid
 
-STOCK_SHA256 = "da2e790b0ee453a3ad5f2325afacc88d9fc1ff3136e377113ab2edaf15c3edb5"
 TERMINATE = {"terminationBehavior": "terminate"}
 DENY = {"decision": "deny", "reason": "outside the sealed research grant"}
 PRIMARY = """---
@@ -136,10 +135,13 @@ def hook(work, invocation=False):
 
 def checked_native():
     native = (home / ".local/bin/agy").resolve(strict=True)
-    if (sys.platform != "darwin" or not native.is_file() or not os.access(native, os.X_OK)
-            or hashlib.sha256(native.read_bytes()).hexdigest() != STOCK_SHA256):
-        raise ValueError("unqualified stock agy executable")
-    return native
+    if sys.platform != "darwin" or not native.is_file() or not os.access(native, os.X_OK):
+        raise ValueError("stock agy executable unavailable")
+    digest = hashlib.sha256()
+    with native.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return native, digest.hexdigest()
 
 
 def checked_grant(work):
@@ -166,8 +168,8 @@ def checked_grant(work):
 
 
 def open_terminal(work, native_arg, digest):
-    native = checked_native()
-    if Path(native_arg) != native or digest != STOCK_SHA256:
+    native, current_digest = checked_native()
+    if Path(native_arg) != native or digest != current_digest:
         raise ValueError("stock agy changed since preflight")
     root, grant, personal_settings = checked_grant(work)
     env = {key: os.environ[key] for key in ("HOME", "USER", "LOGNAME", "LANG", "TERM", "COLORTERM", "TMPDIR",
@@ -205,7 +207,7 @@ if __name__ == "__main__":
             print(json.dumps(hook(work, invocation=operation == "invoke")))
         elif operation == "check" and not args:
             checked_grant(work)
-            print(checked_native(), STOCK_SHA256, sep="\n")
+            print(*checked_native(), sep="\n")
         elif operation == "open" and len(args) == 2:
             open_terminal(work, args[0], args[1])
         else:

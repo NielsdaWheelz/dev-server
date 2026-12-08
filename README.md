@@ -221,6 +221,12 @@ recorded when installed; `codex-work` and `codex-work2` always select their name
 homes there, independently of runtime `HOME`. ordinary wrappers pass arguments
 unchanged. ordinary account commands are stock launches. bare `codex` follows
 inherited `CODEX_HOME`; named wrappers select their normal account homes.
+for selected native codex resumes, profile installation publishes
+`~/.local/share/dev-server/codex-resume-route.json` from the generated wrapper
+and shipped forwarder. skid checks the selected account and both files before
+dispatching to the installed codex executable. reapply the workstation profiles
+after a wrapper update so the route record and installed files agree.
+
 skid agent creation uses the separately provisioned managed route and explicit
 profile homes. shell launches remain owned by their terminals.
 provider settings own ordinary daemon auto-start. host apply starts/reuses, updates
