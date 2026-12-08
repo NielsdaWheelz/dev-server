@@ -218,25 +218,29 @@ ai_install_profile_env() {
     "$home/.local/share/dev-server/memory-profile.sh" 0644 shell.config
 }
 
-ai_install_codex_profiles() {
-  local home
-  local codex_profile
-  local command status=0
+ai_install_codex_profiles() (
+  local home stage command
 
   home="$(dev_server_home)"
   ai_install_profile_env "$home" || return 1
 
-  codex_profile="$(mktemp "$home/bin/.codex-profile.XXXXXX")" || return 1
-  if ! python3 - "$home" >"$codex_profile" <<'PY'
+  stage="$(mktemp -d "$home/bin/.codex-profiles.XXXXXX")" || return 1
+  trap 'rm -rf -- "$stage"' EXIT
+  python3 - "$home" "$stage" "$(dev_server_assets_dir)/routers/ai-native-launch" >"$stage/wrapper" <<'PY' || return 1
+import hashlib
+import json
+from pathlib import Path
 import shlex
 import sys
 
 home = sys.argv[1]
+stage, forwarder = map(Path, sys.argv[2:])
+accounts = {"codex": ".codex", "codex-work": ".codex-work", "codex-work2": ".codex-work2"}
 print('#!/usr/bin/env bash\ncase "${0##*/}" in')
 print(f'  codex) [[ -n "${{CODEX_HOME:-}}" ]] || CODEX_HOME={shlex.quote(home + "/.codex")}; export CODEX_HOME ;;')
-for command, account in (("codex-work", ".codex-work"),
-                         ("codex-work2", ".codex-work2")):
-    print(f'  {command}) export CODEX_HOME={shlex.quote(home + "/" + account)} ;;')
+for command, account in accounts.items():
+    if command != "codex":
+        print(f'  {command}) export CODEX_HOME={shlex.quote(home + "/" + account)} ;;')
 print('  *) exit 64 ;;\nesac')
 print(f'source {shlex.quote(home + "/.local/share/dev-server/memory-profile.sh")}')
 print('case "$CODEX_HOME" in')
@@ -247,20 +251,22 @@ print('unset CODEX_MANAGED_BY_NPM CODEX_MANAGED_BY_BUN CODEX_MANAGED_BY_PNPM '
       'CODEX_MANAGED_BY_VITE_PLUS CODEX_MANAGED_PACKAGE_ROOT')
 print(f'source {shlex.quote(home + "/.local/share/dev-server/ai-native-launch")}')
 print(f'ai_profile_launch codex {shlex.quote(home + "/.local/bin/codex")} "$@"')
+
+# Pin the generated program and shipped source, never a local replacement.
+sys.stdout.flush()
+(stage / "route.json").write_text(json.dumps({
+    "executable": home + "/.local/bin/codex",
+    "forwarder": home + "/.local/share/dev-server/ai-native-launch",
+    "wrapperSHA256": hashlib.sha256((stage / "wrapper").read_bytes()).hexdigest(),
+    "forwarderSHA256": hashlib.sha256(forwarder.read_bytes()).hexdigest(),
+    "accounts": {name: home + "/" + root for name, root in accounts.items()},
+}) + "\n")
 PY
-  then
-    rm -f -- "$codex_profile"
-    return 1
-  fi
   for command in codex codex-work codex-work2; do
-    if ! install_managed_file "$codex_profile" "$home/bin/$command" 0755 shell.config; then
-      status=1
-      break
-    fi
+    install_managed_file "$stage/wrapper" "$home/bin/$command" 0755 shell.config || return 1
   done
-  rm -f -- "$codex_profile" || return 1
-  ((status == 0)) || return 1
-}
+  install_managed_file "$stage/route.json" "$home/.local/share/dev-server/codex-resume-route.json" 0644 shell.config
+)
 
 ai_install_profiles() {
   local home profile command

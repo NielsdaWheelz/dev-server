@@ -2,7 +2,7 @@
 # The human subscriber login owns this wrapper. Service users have separate homes.
 set -eu
 native="$HOME/.local/bin/agy"
-[[ -f "$native" && -x "$native" && ! -L "$native" ]] || {
+[[ -f "$native" && -x "$native" ]] || {
   printf 'stock agy unavailable at %s\n' "$native" >&2
   exit 78
 }
@@ -13,7 +13,7 @@ exec_stock() {
       echo 'incomplete skid stock agy pin' >&2
       exit 78
     fi
-    actual="$(cd -P -- "${native%/*}" && pwd -P)/agy"
+    actual="$(realpath "$native")"
     [[ "$SKID_AGY_EXECUTABLE" == "$actual" ]] || { echo 'stock agy path changed' >&2; exit 78; }
     local hash
     if command -v sha256sum >/dev/null; then
