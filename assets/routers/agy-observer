@@ -9,6 +9,7 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import unicodedata
 
 home = Path.home()
 settings = home / ".gemini/antigravity-cli/settings.json"
@@ -53,15 +54,47 @@ def observe(data):
         pass
 
 
+def selection(data):
+    def part(field, value, max_bytes):
+        if isinstance(value, str) and value.strip() and not any(
+            char in "[]│\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"
+            or unicodedata.category(char) in ("Cc", "Cs", "Zl", "Zp") for char in value
+        ) and len(value.encode()) <= max_bytes:
+            return field + " " + value
+        return ""
+
+    try:
+        status = json.loads(data)
+    except (UnicodeError, ValueError):
+        return ""
+    model = status.get("model") if isinstance(status, dict) else None
+    if not isinstance(model, dict):
+        return ""
+    display = model.get("display_name")
+    if not isinstance(display, str) or not display.strip():
+        display = model.get("id")
+    return " │ ".join(filter(None, (part("model", display, 256), part("effort", model.get("effort"), 32))))
+
+
 def render():
     data = sys.stdin.buffer.read()
     original = read(receipt).get("original") or {}
+    output = b""
     with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
         if os.environ.get("TMUX_PANE"):
             pool.submit(observe, data)
         if original.get("command"):
-            result = subprocess.run(["/bin/sh", "-c", original["command"]], input=data)
-            return result.returncode if result.returncode >= 0 else 128 - result.returncode
+            result = subprocess.run(["/bin/sh", "-c", original["command"]], input=data, stdout=subprocess.PIPE)
+            output = result.stdout
+            if result.returncode != 0:
+                sys.stdout.buffer.write(output)
+                return result.returncode if result.returncode >= 0 else 128 - result.returncode
+        settings = selection(data)
+        # Reserve the first row even on withdrawal, so the custom output
+        # that follows cannot be taken for a selection.
+        if settings or output:
+            sys.stdout.buffer.write((f"[{settings}]\n" if settings else "\n").encode())
+        sys.stdout.buffer.write(output)
     return 0
 
 
