@@ -149,10 +149,21 @@ class AgyFleetTests(unittest.TestCase):
         revision = 'skidbladnir_provisioning_revision "$@"'
         expected = shell(revision, ROOT)
         self.assertEqual(expected.returncode, 0, expected.stderr)
-        self.assertEqual(shell(revision, copy).stdout, expected.stdout)
-        router = copy / "assets/routers/agy-observer"
-        router.write_bytes(router.read_bytes() + b"\n")
-        self.assertNotEqual(shell(revision, copy).stdout, expected.stdout)
+        (copy / "assets/skidbladnir/retired-release.json").write_text("{}\n")
+        installed = shell(revision, copy)
+        self.assertEqual(installed.returncode, 0, installed.stderr)
+        self.assertEqual(installed.stdout, expected.stdout)
+        for dependency in ("assets/skidbladnir/config.yaml", "assets/skidbladnir/bootstrap-pin.json",
+                           "assets/skidbladnir/agy-assignment-reader-pin",
+                           "assets/routers/agy-observer", "assets/memory/profile-env.sh"):
+            with self.subTest(dependency=dependency):
+                path = copy / dependency
+                contents = path.read_bytes()
+                path.write_bytes(contents + b"\n")
+                current = shell(revision, copy)
+                self.assertEqual(current.returncode, 0, current.stderr)
+                self.assertNotEqual(current.stdout, expected.stdout)
+                path.write_bytes(contents)
 
     @unittest.skipUnless(os.environ.get("SKID_FLEET_TEST_BINARY"), "set SKID_FLEET_TEST_BINARY to the candidate")
     def test_hub_installs_only_a_valid_composed_candidate(self):

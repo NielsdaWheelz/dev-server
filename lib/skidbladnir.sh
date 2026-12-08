@@ -57,10 +57,12 @@ skidbladnir_stage_agy_input() {
 
 # Identify the installed provisioning code and its inputs independently of the
 # skid binary. On the hub this is recomputed from the materialized assets.
+# Enumerate current files because the Ansible overlay retains older assets.
 skidbladnir_provisioning_revision() {
   dev_server_declared_snapshot "$1" lib/common.sh lib/ai-tools.sh lib/skidbladnir.sh \
-    assets/skidbladnir assets/routers/agy assets/routers/agy-enrollment \
-    assets/routers/agy-observer assets/routers/agy-research
+    assets/skidbladnir/config.yaml assets/skidbladnir/bootstrap-pin.json \
+    assets/skidbladnir/agy-assignment-reader-pin assets/routers/agy assets/routers/agy-enrollment \
+    assets/routers/agy-observer assets/routers/agy-research assets/memory/profile-env.sh
 }
 
 skidbladnir_render_config() {
