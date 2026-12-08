@@ -94,13 +94,15 @@ workstation_report_deferrals() {
 
 workstation_snapshot() {
   (($# == 1)) || die 'workstation_snapshot needs one declared-input root'
-  local root="$1"
-  local -a memory_inputs=()
+  local root="$1" agy_input
+  local -a private_inputs=()
   if [[ -d "$root/secrets/memory/bundle/$workstation_target" ]]; then
-    memory_inputs=("secrets/memory/bundle/$workstation_target")
+    private_inputs+=("secrets/memory/bundle/$workstation_target")
   fi
 
-  dev_server_declared_snapshot "$root" lib assets "${workstation_manifests[@]}" "${memory_inputs[@]}"
+  agy_input="$(skidbladnir_agy_input "$root")" || return 1
+  if [[ -n "$agy_input" ]]; then private_inputs+=("$agy_input"); fi
+  dev_server_declared_snapshot "$root" lib assets "${workstation_manifests[@]}" "${private_inputs[@]}"
 }
 
 workstation_cleanup_on_exit() {
@@ -152,6 +154,8 @@ workstation_stage_declared_inputs() {
       "$workstation_declared_stage/secrets/memory/bundle/" ||
       die 'could not stage private memory inputs'
   fi
+  skidbladnir_stage_agy_input "$base_dir" "$workstation_declared_stage" ||
+    die 'could not stage the private agy account input'
   for manifest in "${workstation_manifests[@]}"; do
     cp -p "$base_dir/$manifest" "$workstation_declared_stage/$manifest" ||
       die "could not stage workstation manifest $manifest"
@@ -244,7 +248,7 @@ workstation_preflight() {
 }
 
 workstation_apply() {
-  local memory_status status ai_status=0 before_pending
+  local memory_status status ai_status=0 before_pending account
   skidbladnir_release_pin >/dev/null || return "$?"
   trap workstation_cleanup_on_exit EXIT
   trap 'exit 129' HUP
@@ -275,8 +279,9 @@ workstation_apply() {
   macbook) personal_macos_apply ;;
   esac
   before_pending=$((dev_server_result_actions + dev_server_result_deferrals))
-  # shellcheck disable=SC2119 # this helper deliberately accepts no arguments.
-  if ai_install; then :; else
+  account="$(skidbladnir_agy_input "$workstation_declared_stage")" || return 1
+  if [[ -n "$account" ]]; then account="$workstation_declared_stage/$account"; fi
+  if ai_install "$workstation_target" "$account"; then :; else
     ai_status=$?
     ((ai_status == 2)) || return "$ai_status"
     if ((dev_server_result_actions + dev_server_result_deferrals == before_pending)); then

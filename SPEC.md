@@ -398,7 +398,7 @@ other claude application data too; disk consumption is the deliberate cost.
 every other settings
 key, authentication, history, project instructions, and skills remain user-owned.
 instruction updates affect new sessions; status line updates apply live.
-every host invokes `ai_install` without arguments and installs the same
+every host invokes `ai_install` for its declared target and installs the same
 display-only statusline command. its single row shows directory, git branch or
 detached commit, model and effort, and context use. it appends the used
 percentages returned by `~/.local/bin/skid claude-usage` in 5h, 7d, fable order.

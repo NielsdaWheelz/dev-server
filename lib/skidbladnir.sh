@@ -37,54 +37,88 @@ PY
   printf '%s\n' "$selected"
 }
 
-# profiles is the final list in the committed YAML. The fleet identity and each
-# machine's opt-in are independent, so publishing a row never enrolls its hub.
+skidbladnir_agy_input() {
+  local path=secrets/skidbladnir/agy-account
+  if [[ -e "$1/$path" || -L "$1/$path" ]]; then
+    [[ -f "$1/$path" && ! -L "$1/$path" && "$(file_mode "$1/$path")" == 600 ]] ||
+      die 'the private agy account input must be a regular file with mode 0600'
+    printf '%s\n' "$path"
+  fi
+}
+
+skidbladnir_stage_agy_input() {
+  local path
+  path="$(skidbladnir_agy_input "$1")" || return 1
+  if [[ -n "$path" ]]; then
+    install -d -m 0700 "$2/secrets/skidbladnir" &&
+      install -m 0600 "$1/$path" "$2/$path"
+  fi
+}
+
+# Identify the installed provisioning code and its inputs independently of the
+# skid binary. On the hub this is recomputed from the materialized assets.
+skidbladnir_provisioning_revision() {
+  dev_server_declared_snapshot "$1" lib/common.sh lib/ai-tools.sh lib/skidbladnir.sh \
+    assets/skidbladnir assets/routers/agy assets/routers/agy-enrollment \
+    assets/routers/agy-observer assets/routers/agy-research
+}
+
 skidbladnir_render_config() {
-  local assets="$1" account="$2/skidbladnir-agy-fleet-account"
-  cat -- "$assets/config.yaml" || return 1
+  local skid="$1" assets="$2" private="$3"
+  local account="$private/skidbladnir-agy-fleet-account"
+  local push="$private/skidbladnir-android-push.yaml"
+  local -a arguments=(config render "$assets/config.yaml")
+  [[ ! -e "$private/skidbladnir.yaml" && ! -L "$private/skidbladnir.yaml" ]] ||
+    die 'the complete skid yaml override is retired; keep only its android_push block in skidbladnir-android-push.yaml'
+  if [[ -e "$push" || -L "$push" ]]; then
+    [[ -f "$push" && ! -L "$push" ]] || die 'skid android_push yaml is not a regular file'
+    arguments+=(--android-push "$push")
+  fi
   if [[ -e "$account" || -L "$account" ]]; then
     [[ -f "$account" && ! -L "$account" ]] || die 'agy fleet account must be a regular file'
-    python3 - "$account" <<'PYAGY' || return 1
-import json, sys
-from pathlib import Path
-email = Path(sys.argv[1]).read_text().removesuffix("\n")
-if (email.count("@") != 1 or not all(email.split("@")) or len(email) > 254
-        or any(c.isspace() or not c.isprintable() for c in email)):
-    sys.exit("invalid agy fleet subscriber email")
-print("""  - name: antigravity-personal
-    label: "Antigravity · Personal"
-    command: agy
-    provider: antigravity
-    home: ~/.gemini
-    account_email: """ + json.dumps(email))
-PYAGY
+    arguments+=(--agy-account "$account")
   fi
-  if [[ -n "${3:-}" ]]; then cat -- "$3"; fi
+  "$skid" "${arguments[@]}"
+}
+
+skidbladnir_publish_config() {
+  local skid="$1" assets="$2" config="$3" private="$4" desired_config status
+  ensure_directory "$config" 0700 || return 1
+  desired_config="$(mktemp "${TMPDIR:-/tmp}/dev-server-skid-config.XXXXXX")" || return 1
+  if (skidbladnir_render_config "$skid" "$assets" "$private") >"$desired_config" &&
+    install_managed_file "$desired_config" "$config/config.yaml" 0600 skid.config; then
+    status=0
+  else
+    status=1
+  fi
+  if ! rm -f -- "$desired_config"; then
+    render_result ERROR skid.config 'temporary configuration cleanup failed'
+    return 1
+  fi
+  if ((status != 0)); then
+    render_result ERROR skid.config 'could not render and install desired configuration'
+    return 1
+  fi
+  if ! "$skid" apply; then
+    render_result ERROR skid.config 'could not apply desired configuration'
+    return 1
+  fi
 }
 
 # skid owns installation, services, dependencies, shell integration and removal.
 # dev-server owns the reviewed release pair and desired yaml on the hub.
 skidbladnir_apply() {
   local platform="$1" home assets pin source_sha installer_sha release_version release_sha
-  local config private android_push desired_config status diagnostic
+  local revision status diagnostic
   case "$platform" in macos | arch | devbox) ;; *) return 64 ;; esac
   home="$(dev_server_home)"
   assets="$(dev_server_assets_dir)/skidbladnir"
   pin="$(skidbladnir_release_pin)" || return "$?"
   IFS=$'\t' read -r source_sha installer_sha release_version release_sha <<<"$pin"
-  if [[ "$platform" == devbox ]]; then
-    config="${XDG_CONFIG_HOME:-$home/.config}/skidbladnir"
-    private="${XDG_CONFIG_HOME:-$home/.config}/dev-server"
-    [[ ! -e "$private/skidbladnir.yaml" && ! -L "$private/skidbladnir.yaml" ]] ||
-      die 'the complete skid yaml override is retired; keep only its android_push block in skidbladnir-android-push.yaml'
-    android_push="$private/skidbladnir-android-push.yaml"
-    if [[ -e "$android_push" || -L "$android_push" ]]; then
-      [[ -f "$android_push" && ! -L "$android_push" ]] || die 'skid android_push yaml is not a regular file'
-      awk '/^[^[:space:]#]/ && $0 != "android_push:" { bad = 1 } END { exit bad }' "$android_push" ||
-        die 'skid android_push yaml may hold only the top-level android_push key'
-    else
-      android_push=
-    fi
+  revision="$(skidbladnir_provisioning_revision "$assets/../..")" || return 1
+  if [[ "$platform" == devbox && "$revision" != "${2:-}" ]]; then
+    render_result ERROR skid.provisioning 'installed provisioning bundle differs from the staged controller inputs'
+    return 1
   fi
   if { diagnostic="$(
     local stage
@@ -139,29 +173,12 @@ PYDIAG
     return 1
   fi
   render_result CHANGED skid 'reviewed signed release is ready'
-  # Only the authoritative hub receives desired configuration: the committed yaml
-  # plus the host's private android_push block. membership and generated state
-  # belong to skid; enrollment is an explicit cutover operation.
+  render_result 'UP TO DATE' skid.provisioning "$revision"
+  local config_root="${XDG_CONFIG_HOME:-$home/.config}"
   if [[ "$platform" == devbox ]]; then
-    ensure_directory "$config" 0700 || return 1
-    desired_config="$(mktemp "${TMPDIR:-/tmp}/dev-server-skid-config.XXXXXX")" || return 1
-    if skidbladnir_render_config "$assets" "$private" "$android_push" >"$desired_config" &&
-      install_managed_file "$desired_config" "$config/config.yaml" 0600 skid.config; then
-      status=0
-    else
-      status=1
-    fi
-    if ! rm -f -- "$desired_config"; then
-      render_result ERROR skid.config 'temporary configuration cleanup failed'
-      return 1
-    fi
-    if ((status != 0)); then
-      render_result ERROR skid.config 'could not install desired configuration'
-      return 1
-    fi
-    if ! "$home/.local/bin/skid" apply; then
-      render_result ERROR skid.config 'could not apply desired configuration'
-      return 1
-    fi
+    skidbladnir_publish_config "$home/.local/bin/skid" "$assets" "$config_root/skidbladnir" "$config_root/dev-server"
+  elif [[ -f "$home/.config/dev-server/skidbladnir-agy-account" ]] && ! "$home/.local/bin/skid" apply; then
+    render_result ACTION skid.config 'could not refresh the local agy profile; run skid apply when the hub is reachable'
+    return 2
   fi
 }

@@ -375,15 +375,33 @@ intact. funnel and foreign owned handlers refuse activation.
 
 ## agent fleet
 
-after the [installed reader checks](docs/issues/managed-session-cutover.md#native-agy-inventory-cutover) pass, the hub can advertise the optional agy profile.
-put the selected subscriber email alone in
-`~/.config/dev-server/skidbladnir-agy-fleet-account` on the hub. on each
-enrolled login put that same email in `~/.config/dev-server/skidbladnir-agy-account`.
-an absent or differing host opt-in excludes the row there. skid reconciles
-native observation when it applies the profile. remove the host opt-in and
-reapply to restore the prior status line. tool permission hooks await separate
-qualification alongside user-owned policies.
-the two files let the hub advertise an account without enrolling itself.
+put the selected subscriber email alone in a mode `0600` file at
+`secrets/skidbladnir/agy-account` on the devbox apply controller. deliver the
+same private input to the workstation apply checkout on macbook, desktop, and
+the huawei laptop (`arch`). workstation apply enrolls the owner `nnandal` on
+each of those targets. devbox apply passes the input to the owner `niels`.
+an absent input leaves local enrollment as it is. a conflicting existing
+enrollment or managed policy requires explicit resolution.
+
+apply installs the local `~/.config/dev-server/skidbladnir-agy-account` marker
+and the separate managed settings in
+`~/.gemini/antigravity-cli/skid-managed/settings.json`. sign in through the
+stock cli on each host as its owner. approve a workspace explicitly on that
+host with
+`~/.local/share/dev-server/agy-enrollment trust /absolute/workspace`.
+the command stores the canonical directory and apply preserves that choice.
+credentials, trust and history stay in each login.
+
+after the [installed reader checks](docs/issues/managed-session-cutover.md#native-agy-inventory-cutover) pass, install the same address on the hub at
+`~/.config/dev-server/skidbladnir-agy-fleet-account` and apply devbox. this
+file is the publication switch. the paired skid release renders and validates
+the yaml before apply installs it. ship this provisioning revision with a
+signed skid pin that supports `skid config render`. apply reports the
+provisioning bundle digest under `skid.provisioning`.
+skid reconciles native observation on profile apply. to withdraw one host
+after its work drains, remove its enrollment input and local marker, then
+reapply to restore its prior status line. to withdraw the fleet profile, remove
+the publication switch and apply devbox again.
 
 on the qualified mac login, skid can prepare file-only research through
 `~/.local/share/dev-server/agy-research prepare WORK`. the gateway supplies

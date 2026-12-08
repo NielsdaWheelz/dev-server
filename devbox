@@ -569,14 +569,15 @@ render_cloud_init() {
 }
 
 devbox_snapshot() {
-  local root="$1"
-  local -a memory_inputs=()
+  local root="$1" agy_input
+  local -a private_inputs=()
   if [[ -d "$root/secrets/memory/bundle/devbox" ]]; then
-    memory_inputs=(secrets/memory/bundle/devbox)
+    private_inputs+=("secrets/memory/bundle/devbox")
   fi
-
+  agy_input="$(skidbladnir_agy_input "$root")" || return 1
+  if [[ -n "$agy_input" ]]; then private_inputs+=("$agy_input"); fi
   dev_server_declared_snapshot "$root" \
-    ansible ansible.cfg assets cloud-init-devbox.template.yaml lib "${memory_inputs[@]}"
+    ansible ansible.cfg assets cloud-init-devbox.template.yaml lib "${private_inputs[@]}"
 }
 
 devbox_stage_declared_inputs() {
@@ -600,6 +601,8 @@ devbox_stage_declared_inputs() {
       "$devbox_declared_stage/secrets/memory/bundle/" ||
       die 'could not stage private memory bundle'
   fi
+  skidbladnir_stage_agy_input "$base_dir" "$devbox_declared_stage" ||
+    die 'could not stage the private agy account input'
   cp -p "$base_dir/ansible.cfg" "$base_dir/cloud-init-devbox.template.yaml" \
     "$devbox_declared_stage/" || die 'could not stage devbox controller inputs'
   staged_snapshot="$(devbox_snapshot "$devbox_declared_stage")" ||
@@ -800,10 +803,15 @@ apply_new_server() {
 
 # AI actions cross Ansible as JSON; callback formatting is not the interface.
 run_ansible_apply() {
-  local rc result_vars
+  local rc result_vars account revision
 
-  result_vars="$(python3 -c 'import json, sys; print(json.dumps({"dev_server_result_file": sys.argv[1]}))' \
-    "$devbox_declared_stage/results.jsonl")" || return 1
+  account="$(skidbladnir_agy_input "$devbox_declared_stage")" || return 1
+  if [[ -n "$account" ]]; then account="$devbox_declared_stage/$account"; fi
+  revision="$(skidbladnir_provisioning_revision "$devbox_declared_stage")" || return 1
+  result_vars="$(python3 -c 'import json, sys
+print(json.dumps(dict(zip(("dev_server_result_file", "devbox_agy_account_input",
+                           "devbox_skid_provisioning_revision"), sys.argv[1:]))))' \
+    "$devbox_declared_stage/results.jsonl" "$account" "$revision")" || return 1
 
   ansible_output="$(mktemp "${TMPDIR:-/tmp}/devbox-ansible.XXXXXX")"
   set +e

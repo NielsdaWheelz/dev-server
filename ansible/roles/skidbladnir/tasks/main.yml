@@ -7,7 +7,7 @@
     source "$dev_server_assets_root/../lib/common.sh"
     source "$dev_server_assets_root/../lib/skidbladnir.sh"
     dev_server_result_jsonl={{ devbox_result_file.path | quote }}
-    skidbladnir_apply devbox
+    skidbladnir_apply devbox {{ devbox_skid_provisioning_revision | quote }}
   args:
     executable: /bin/bash
   become_user: "{{ devbox_user }}"
