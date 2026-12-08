@@ -226,14 +226,14 @@ index 64fc0bb..f32d577 100644
  
  	if (wlp != NULL)
 diff --git a/configure.ac b/configure.ac
-index 9b325bc..6109b46 100644
+index 9b325bc..132413e 100644
 --- a/configure.ac
 +++ b/configure.ac
 @@ -1,6 +1,6 @@
  # configure.ac
  
 -AC_INIT([tmux], 3.8)
-+AC_INIT([tmux], 3.8-skid2)
++AC_INIT([tmux], 3.8-skid3)
  AC_PREREQ([2.60])
  
  AC_CONFIG_AUX_DIR(etc)
@@ -314,7 +314,7 @@ index 4cade4e..da59a96 100644
  	if (!input_key_get_mouse(s, m, x, y, &buf, &len))
  		return;
 diff --git a/input.c b/input.c
-index 2fef558..7f6cae7 100644
+index 2fef558..2acc54c 100644
 --- a/input.c
 +++ b/input.c
 @@ -17,6 +17,7 @@
@@ -333,7 +333,20 @@ index 2fef558..7f6cae7 100644
  
  #include "tmux.h"
  
-@@ -103,6 +105,13 @@ struct input_ctx {
+@@ -57,6 +59,12 @@ enum input_end_type {
+ 	INPUT_END_BEL
+ };
+ 
++enum input_clipboard_frame {
++	INPUT_CLIPBOARD_OSC_BEL,
++	INPUT_CLIPBOARD_OSC_ST,
++	INPUT_CLIPBOARD_DCS_ST
++};
++
+ /* Request sent by a pane. */
+ struct input_request {
+ 	struct client			*c;
+@@ -103,6 +111,13 @@ struct input_ctx {
  	struct colour_palette	       *palette;
  	struct client		       *c;
  
@@ -347,7 +360,80 @@ index 2fef558..7f6cae7 100644
  	struct input_cell		cell;
  	struct input_cell		old_cell;
  	u_int				old_cx;
-@@ -899,6 +908,82 @@ input_init(struct window_pane *wp, struct bufferevent *bev,
+@@ -144,6 +159,7 @@ struct input_ctx {
+ 	 * control clients on connection.
+ 	 */
+ 	struct evbuffer			*since_ground;
++	size_t				 string_start;
+ 	struct event			 ground_timer;
+ };
+ 
+@@ -169,6 +185,8 @@ static void	input_osc_10(struct input_ctx *, const char *);
+ static void	input_osc_11(struct input_ctx *, const char *);
+ static void	input_osc_12(struct input_ctx *, const char *);
+ static void	input_osc_52(struct input_ctx *, const char *);
++static int	input_pane_clipboard(struct input_ctx *,
++		    enum input_clipboard_frame);
+ static void	input_osc_104(struct input_ctx *, const char *);
+ static void	input_osc_110(struct input_ctx *, const char *);
+ static void	input_osc_111(struct input_ctx *, const char *);
+@@ -178,12 +196,9 @@ static void	input_osc_133(struct input_ctx *, const char *);
+ /* Transition entry/exit handlers. */
+ static void	input_clear(struct input_ctx *);
+ static void	input_ground(struct input_ctx *);
+-static void	input_enter_dcs(struct input_ctx *);
+-static void	input_enter_osc(struct input_ctx *);
++static void	input_enter_string(struct input_ctx *);
+ static void	input_exit_osc(struct input_ctx *);
+-static void	input_enter_apc(struct input_ctx *);
+ static void	input_exit_apc(struct input_ctx *);
+-static void	input_enter_rename(struct input_ctx *);
+ static void	input_exit_rename(struct input_ctx *);
+ 
+ /* Input state handlers. */
+@@ -441,7 +456,7 @@ static const struct input_state input_state_csi_ignore = {
+ /* dcs_enter state definition. */
+ static const struct input_state input_state_dcs_enter = {
+ 	"dcs_enter",
+-	input_enter_dcs, NULL,
++	input_enter_string, NULL,
+ 	input_state_dcs_enter_table
+ };
+ 
+@@ -483,28 +498,28 @@ static const struct input_state input_state_dcs_ignore = {
+ /* osc_string state definition. */
+ static const struct input_state input_state_osc_string = {
+ 	"osc_string",
+-	input_enter_osc, input_exit_osc,
++	input_enter_string, input_exit_osc,
+ 	input_state_osc_string_table
+ };
+ 
+ /* apc_string state definition. */
+ static const struct input_state input_state_apc_string = {
+ 	"apc_string",
+-	input_enter_apc, input_exit_apc,
++	input_enter_string, input_exit_apc,
+ 	input_state_apc_string_table
+ };
+ 
+ /* rename_string state definition. */
+ static const struct input_state input_state_rename_string = {
+ 	"rename_string",
+-	input_enter_rename, input_exit_rename,
++	input_enter_string, input_exit_rename,
+ 	input_state_rename_string_table
+ };
+ 
+ /* consume_st state definition. */
+ static const struct input_state input_state_consume_st = {
+ 	"consume_st",
+-	input_enter_rename, NULL, /* rename also waits for ST */
++	input_enter_string, NULL, /* rename also waits for ST */
+ 	input_state_consume_st_table
+ };
+ 
+@@ -899,6 +914,82 @@ input_init(struct window_pane *wp, struct bufferevent *bev,
  	return (ictx);
  }
  
@@ -430,7 +516,15 @@ index 2fef558..7f6cae7 100644
  /* Destroy input parser. */
  void
  input_free(struct input_ctx *ictx)
-@@ -1049,6 +1134,8 @@ input_parse_buffer(struct window_pane *wp, const u_char *buf, size_t len)
+@@ -943,6 +1034,7 @@ input_reset(struct input_ctx *ictx, int clear)
+ 	}
+ 
+ 	input_clear(ictx);
++	ictx->string_start = SIZE_MAX;
+ 
+ 	ictx->state = &input_state_ground;
+ 	ictx->flags = 0;
+@@ -1049,6 +1141,8 @@ input_parse_buffer(struct window_pane *wp, const u_char *buf, size_t len)
  	if (len == 0)
  		return;
  
@@ -439,7 +533,17 @@ index 2fef558..7f6cae7 100644
  	wp->output_generation++;
  	window_update_activity(wp->window);
  	if (~wp->flags & PANE_ACTIVITY) {
-@@ -1957,6 +2044,8 @@ input_csi_dispatch_rm_private(struct input_ctx *ictx)
+@@ -1452,7 +1546,8 @@ input_esc_dispatch(struct input_ctx *ictx)
+ 		ictx->cell.g1set = 0;
+ 		break;
+ 	case INPUT_ESC_ST:
+-		/* ST terminates OSC but the state transition already did it. */
++		/* The OSC exit hook runs at ESC, before ST is complete. */
++		input_pane_clipboard(ictx, INPUT_CLIPBOARD_OSC_ST);
+ 		break;
+ 	}
+ 
+@@ -1957,6 +2052,8 @@ input_csi_dispatch_rm_private(struct input_ctx *ictx)
  		case 1001:
  		case 1002:
  		case 1003:
@@ -448,7 +552,7 @@ index 2fef558..7f6cae7 100644
  			screen_write_mode_clear(sctx, ALL_MOUSE_MODES);
  			break;
  		case 1004:
-@@ -2024,9 +2113,13 @@ input_csi_dispatch_sm_private(struct input_ctx *ictx)
+@@ -2024,9 +2121,13 @@ input_csi_dispatch_sm_private(struct input_ctx *ictx)
  	struct screen_write_ctx	*sctx = &ictx->ctx;
  	struct grid_cell	*gc = &ictx->cell.cell;
  	u_int			 i;
@@ -463,7 +567,7 @@ index 2fef558..7f6cae7 100644
  		case -1:
  			break;
  		case 1:		/* DECCKM */
-@@ -2051,16 +2144,13 @@ input_csi_dispatch_sm_private(struct input_ctx *ictx)
+@@ -2051,16 +2152,13 @@ input_csi_dispatch_sm_private(struct input_ctx *ictx)
  			screen_write_mode_set(sctx, MODE_CURSOR);
  			break;
  		case 1000:
@@ -484,12 +588,72 @@ index 2fef558..7f6cae7 100644
  			break;
  		case 1004:
  			screen_write_mode_set(sctx, MODE_FOCUSON);
-@@ -2694,6 +2784,74 @@ input_enter_osc(struct input_ctx *ictx)
- 	ictx->flags &= ~INPUT_LAST;
+@@ -2534,16 +2632,19 @@ input_end_bel(struct input_ctx *ictx)
+ 	log_debug("%s", __func__);
+ 
+ 	ictx->input_end = INPUT_END_BEL;
++	input_pane_clipboard(ictx, INPUT_CLIPBOARD_OSC_BEL);
+ 
+ 	return (0);
  }
  
+-/* DCS string started. */
++/* Control string started. */
+ static void
+-input_enter_dcs(struct input_ctx *ictx)
++input_enter_string(struct input_ctx *ictx)
+ {
+ 	log_debug("%s", __func__);
+ 
++	/* The opening ESC is already in the wire buffer. */
++	ictx->string_start = EVBUFFER_LENGTH(ictx->since_ground) - 1;
+ 	input_clear(ictx);
+ 	input_start_ground_timer(ictx);
+ 	ictx->flags &= ~INPUT_LAST;
+@@ -2626,7 +2727,8 @@ input_dcs_dispatch(struct input_ctx *ictx)
+ 	size_t			 len = ictx->input_len;
+ 	const char		 prefix[] = "tmux;";
+ 	const u_int		 prefixlen = (sizeof prefix) - 1;
+-	long long		 allow_passthrough = 0;
++	long long		 allow_passthrough;
++	int			 flags = 0;
+ #ifdef ENABLE_SIXEL
+ 	struct window		*w;
+ 	struct sixel_image	*si;
+@@ -2670,28 +2772,90 @@ input_dcs_dispatch(struct input_ctx *ictx)
+ 		 */
+ 	}
+ 
++	if (strncmp(buf, prefix, prefixlen) != 0)
++		return (0);
++	buf += prefixlen;
++	len -= prefixlen;
++	if (strncmp(buf, "\033]52;", sizeof "\033]52;" - 1) == 0 &&
++	    input_pane_clipboard(ictx, INPUT_CLIPBOARD_DCS_ST))
++		flags |= TTY_CTX_HOST_CLIPBOARD;
+ 	allow_passthrough = options_get_number(oo, "allow-passthrough");
+ 	if (!allow_passthrough)
+ 		return (0);
+-	log_debug("%s: \"%s\"", __func__, buf);
+-
+-	if (len >= prefixlen && strncmp(buf, prefix, prefixlen) == 0) {
+-		screen_write_rawstring(sctx, buf + prefixlen, len - prefixlen,
+-		    allow_passthrough == 2);
+-	}
++	log_debug("%s: \"%s\"", __func__, ictx->input_buf);
++	if (allow_passthrough == 2)
++		flags |= TTY_CTX_INVISIBLE_PANES;
++	screen_write_rawstring(sctx, buf, len, flags);
+ 
+ 	return (0);
+ }
+ 
+-/* OSC string started. */
 +/* Adapt tmux 434ab3a's OSC 7501 reader to Codex's root and scoped dialogs. */
-+static void
+ static void
+-input_enter_osc(struct input_ctx *ictx)
+-{
+-	log_debug("%s", __func__);
 +input_osc_7501(struct input_ctx *ictx, char *p)
 +{
 +	static const struct {
@@ -515,7 +679,10 @@ index 2fef558..7f6cae7 100644
 +	const char		*id = "", *app = "", *kind = "", *state = "";
 +	char			*field, *v;
 +	u_int			 i, slot;
-+
+ 
+-	input_clear(ictx);
+-	input_start_ground_timer(ictx);
+-	ictx->flags &= ~INPUT_LAST;
 +	if (strcmp(p, "?") == 0) {
 +		input_reply(ictx, 1, "\033]7501;?\033\\");
 +		return;
@@ -554,12 +721,22 @@ index 2fef558..7f6cae7 100644
 +	if (ictx->codex[0] == NULL && ictx->codex[1] == NULL &&
 +	    ictx->codex[2] == NULL && ictx->codex[3] == NULL)
 +		ictx->codex_birth = 0;
-+}
-+
+ }
+ 
  /* OSC terminator (ST) received. */
- static void
- input_exit_osc(struct input_ctx *ictx)
-@@ -2772,6 +2930,9 @@ input_exit_osc(struct input_ctx *ictx)
+@@ -2703,8 +2867,10 @@ input_exit_osc(struct input_ctx *ictx)
+ 	u_char			*p = ictx->input_buf;
+ 	u_int			 option;
+ 
+-	if (ictx->flags & INPUT_DISCARD)
++	if (ictx->flags & INPUT_DISCARD) {
++		ictx->string_start = SIZE_MAX;
+ 		return;
++	}
+ 	if (ictx->input_len < 1 || *p < '0' || *p > '9')
+ 		return;
+ 
+@@ -2772,23 +2938,15 @@ input_exit_osc(struct input_ctx *ictx)
  	case 133:
  		input_osc_133(ictx, p);
  		break;
@@ -569,11 +746,154 @@ index 2fef558..7f6cae7 100644
  	default:
  		log_debug("%s: unknown '%u'", __func__, option);
  		break;
-@@ -3598,6 +3759,8 @@ input_add_request(struct input_ctx *ictx, enum input_request_type type, int idx)
+ 	}
+ }
+ 
+-/* APC string started. */
+-static void
+-input_enter_apc(struct input_ctx *ictx)
+-{
+-	log_debug("%s", __func__);
+-
+-	input_clear(ictx);
+-	input_start_ground_timer(ictx);
+-	ictx->flags &= ~INPUT_LAST;
+-}
+-
+ /* APC terminator (ST) received. */
+ static void
+ input_exit_apc(struct input_ctx *ictx)
+@@ -2809,17 +2967,6 @@ input_exit_apc(struct input_ctx *ictx)
+ 	}
+ }
+ 
+-/* Rename string started. */
+-static void
+-input_enter_rename(struct input_ctx *ictx)
+-{
+-	log_debug("%s", __func__);
+-
+-	input_clear(ictx);
+-	input_start_ground_timer(ictx);
+-	ictx->flags &= ~INPUT_LAST;
+-}
+-
+ /* Rename terminator (ST) received. */
+ static void
+ input_exit_rename(struct input_ctx *ictx)
+@@ -3336,6 +3483,95 @@ input_osc_133(struct input_ctx *ictx, const char *p)
+ 	}
+ }
+ 
++/* Decode one complete write. The final BEL or backslash is being dispatched. */
++static int
++input_clipboard_text(const char *wire, size_t len, enum input_clipboard_frame frame,
++    char **text)
++{
++	const char	*prefix = frame == INPUT_CLIPBOARD_DCS_ST ?
++			    "\033Ptmux;\033\033]52;c;" : "\033]52;c;";
++	size_t		 head = strlen(prefix), i;
++	char		*encoded, *out;
++	wchar_t		 wc;
++	int		 size, n;
++
++	if (len <= head || memcmp(wire, prefix, head) != 0)
++		return (0);
++	wire += head;
++	len -= head;
++	if (frame != INPUT_CLIPBOARD_OSC_BEL) {
++		if (wire[len - 1] != '\033')
++			return (0);
++		len--;
++	}
++	if (frame == INPUT_CLIPBOARD_DCS_ST) {
++		if (len != 0 && wire[len - 1] == '\007')
++			len--;
++		else if (len >= 3 && memcmp(wire + len - 3, "\033\033\\", 3) == 0)
++			len -= 3;
++		else
++			return (0);
++	}
++	if (len == 0 || len % 4 != 0)
++		return (0);
++	encoded = xstrndup(wire, len);
++	if (strcspn(encoded, " \t\r\n\f\v") != len) {
++		free(encoded);
++		return (0);
++	}
++	out = xmalloc(len / 4 * 3 + 1);
++	size = b64_pton(encoded, (u_char *)out, len / 4 * 3 + 1);
++	free(encoded);
++	if (size <= 0)
++		goto invalid;
++	for (i = 0; i < (size_t)size; i += n) {
++#ifdef HAVE_UTF8PROC
++		n = utf8proc_mbtowc(&wc, out + i, size - i);
++#else
++		n = mbtowc(&wc, out + i, size - i);
++#endif
++		if (n <= 0 || n > 4 || wc == 0 || (u_int)wc > 0x10ffff ||
++		    (wc >= 0xd800 && wc <= 0xdfff))
++			goto invalid;
++	}
++	*text = out;
++	return (size);
++
++invalid:
++	free(out);
++	return (0);
++}
++
++/* Clipboard writes belong to the bound pane, even during a redraw. */
++static int
++input_pane_clipboard(struct input_ctx *ictx, enum input_clipboard_frame frame)
++{
++	struct client	*c;
++	size_t		 start = ictx->string_start;
++	size_t		 len = EVBUFFER_LENGTH(ictx->since_ground);
++	char		*text = NULL;
++	int		 size = 0;
++
++	if (ictx->wp == NULL || (ictx->flags & INPUT_DISCARD) ||
++	    start >= len || len - start > input_buffer_size + 1)
++		return (0);
++	TAILQ_FOREACH(c, &clients, entry) {
++		if (c->pane_client == NULL || c->pane_client->touch ||
++		    (c->flags & CLIENT_SUSPENDED) || pane_client_pane(c) != ictx->wp)
++			continue;
++		if (text == NULL) {
++			size = input_clipboard_text((const char *)
++			    EVBUFFER_DATA(ictx->since_ground) + start,
++			    len - start, frame, &text);
++			if (size == 0)
++				return (0);
++		}
++		tty_set_selection(&c->tty, "c", text, size);
++	}
++	free(text);
++	return (size != 0);
++}
++
+ /* Handle OSC 52 reply. */
+ static void
+ input_osc_52_reply(struct input_ctx *ictx, char clip)
+@@ -3435,7 +3671,7 @@ input_osc_52(struct input_ctx *ictx, const char *p)
+ 	} else {
+ 		/* Normal window. */
+ 		screen_write_start_pane(&ctx, wp, NULL);
+-		screen_write_setselection(&ctx, clip, out, outlen);
++		screen_write_setselection(&ctx, clip, out, outlen, TTY_CTX_HOST_CLIPBOARD);
+ 		screen_write_stop(&ctx);
+ 		events_fire_pane("pane-set-clipboard", wp);
+ 		paste_add(NULL, out, outlen);
+@@ -3598,6 +3834,11 @@ input_add_request(struct input_ctx *ictx, enum input_request_type type, int idx)
  			continue;
  		if (loop->session == NULL || !session_has(loop->session, w))
  			continue;
 +		if (loop->pane_client != NULL && pane_client_pane(loop) != wp)
++			continue;
++		if (type == INPUT_REQUEST_CLIPBOARD && loop->pane_client != NULL &&
++		    !loop->pane_client->touch)
 +			continue;
  		if (~loop->tty.flags & TTY_STARTED)
  			continue;
@@ -812,10 +1132,10 @@ index 7dbab1f..55c2464 100644
  {
 diff --git a/pane-client.c b/pane-client.c
 new file mode 100644
-index 0000000..099abd4
+index 0000000..7ae7e99
 --- /dev/null
 +++ b/pane-client.c
-@@ -0,0 +1,498 @@
+@@ -0,0 +1,508 @@
 +#include <sys/types.h>
 +#include <sys/stat.h>
 +
@@ -831,8 +1151,8 @@ index 0000000..099abd4
 +
 +const struct cmd_entry cmd_attach_pane_entry = {
 +	.name = "attach-pane",
-+	.args = { "e:s:t:T", 0, 0, NULL },
-+	.usage = "-t $session:@window.%pane -s spawn-serial -e server-identity [-T]",
++	.args = { "e:s:t:TW", 0, 0, NULL },
++	.usage = "-t $session:@window.%pane -s spawn-serial -e server-identity (-W|-T)",
 +	.flags = CMD_PANE_CONTROL,
 +	.exec = cmd_attach_pane_exec
 +};
@@ -904,6 +1224,12 @@ index 0000000..099abd4
 +	char			*exact, *lifetime, *cause;
 +	int			 match;
 +
++	if (args_has(args, 'W') + args_has(args, 'T') != 1) {
++		cmdq_error(item, "unknown command: attach-pane "
++		    "without exactly one mode (-W or -T)");
++		return (CMD_RETURN_ERROR);
++	}
++
 +	/*
 +	 * A dedicated, unattached terminal client lends its stdout pipe to
 +	 * the server. Screen output remains on the separate terminal fd.
@@ -945,6 +1271,10 @@ index 0000000..099abd4
 +	if (server_client_open(c, &cause) != 0) {
 +		cmdq_error(item, "open terminal failed: %s", cause);
 +		free(cause);
++		return (CMD_RETURN_ERROR);
++	}
++	if (args_has(args, 'W') && *tty_term_string(c->tty.term, TTYC_MS) == '\0') {
++		cmdq_error(item, "tmux pane attachment capability is unavailable");
 +		return (CMD_RETURN_ERROR);
 +	}
 +	if (pane_client_resize(c, wp) != 0) {
@@ -1346,14 +1676,16 @@ index 6756252..a013d4c 100644
  	 * Do not attempt to resize windows which have no pane, they must be on
  	 * the way to destruction.
 diff --git a/screen-write.c b/screen-write.c
-index d7bc6b2..5900c7a 100644
+index d7bc6b2..5c36d68 100644
 --- a/screen-write.c
 +++ b/screen-write.c
-@@ -136,6 +136,23 @@ screen_write_set_client_cb(struct tty_ctx *ttyctx, struct client *c)
+@@ -136,6 +136,25 @@ screen_write_set_client_cb(struct tty_ctx *ttyctx, struct client *c)
  {
  	struct window_pane	*wp = ttyctx->arg;
  
 +	if (c->pane_client != NULL) {
++		if ((ttyctx->flags & TTY_CTX_HOST_CLIPBOARD) && !c->pane_client->touch)
++			return (0);
 +		if (pane_client_pane(c) != wp || ttyctx->s != wp->screen)
 +			return (0);
 +		if (ttyctx->flags & TTY_CTX_SELECTION)
@@ -1373,8 +1705,13 @@ index d7bc6b2..5900c7a 100644
  	if (ttyctx->flags & TTY_CTX_INVISIBLE_PANES) {
  		if (session_has(c->session, wp->window))
  			return (1);
-@@ -148,7 +165,7 @@ screen_write_set_client_cb(struct tty_ctx *ttyctx, struct client *c)
+@@ -146,9 +165,12 @@ screen_write_set_client_cb(struct tty_ctx *ttyctx, struct client *c)
  		return (0);
+ 	if (wp->layout_cell == NULL)
+ 		return (0);
++	/* A repaint cannot reproduce a clipboard write. */
++	if (ttyctx->flags & TTY_CTX_SELECTION)
++		return (1);
  
  	if (wp->flags & (PANE_REDRAW|PANE_DROP))
 -		return (-1);
@@ -1382,7 +1719,7 @@ index d7bc6b2..5900c7a 100644
  	if (c->flags & CLIENT_REDRAWWINDOW) {
  		/*
  		 * Redraw is already deferred to redraw the window - redraw this
-@@ -157,7 +174,7 @@ screen_write_set_client_cb(struct tty_ctx *ttyctx, struct client *c)
+@@ -157,7 +179,7 @@ screen_write_set_client_cb(struct tty_ctx *ttyctx, struct client *c)
  		log_debug("%s: adding %%%u to deferred redraw", __func__,
  		    wp->id);
  		wp->flags |= (PANE_REDRAW|PANE_REDRAWSCROLLBAR);
@@ -1391,7 +1728,7 @@ index d7bc6b2..5900c7a 100644
  	}
  
  	if (tty_window_offset(&c->tty, &ttyctx->wox, &ttyctx->woy, &ttyctx->wsx,
-@@ -427,6 +444,8 @@ screen_write_reset(struct screen_write_ctx *ctx)
+@@ -427,6 +449,8 @@ screen_write_reset(struct screen_write_ctx *ctx)
  	screen_reset_tabs(s);
  	screen_write_scrollregion(ctx, 0, screen_size_y(s) - 1);
  
@@ -1400,14 +1737,36 @@ index d7bc6b2..5900c7a 100644
  	s->mode = MODE_CURSOR|MODE_WRAP;
  
  	if (options_get_number(global_options, "extended-keys") == 2)
-@@ -3055,6 +3074,7 @@ screen_write_setselection(struct screen_write_ctx *ctx, const char *clip,
+@@ -3050,11 +3074,12 @@ screen_write_overwrite(struct screen_write_ctx *ctx, struct grid_cell *gc,
+ /* Set external clipboard. */
+ void
+ screen_write_setselection(struct screen_write_ctx *ctx, const char *clip,
+-    u_char *str, u_int len)
++    u_char *str, u_int len, int flags)
+ {
  	struct tty_ctx	ttyctx;
  
  	screen_write_initctx(ctx, &ttyctx, 0, 0);
-+	ttyctx.flags |= TTY_CTX_SELECTION;
++	ttyctx.flags |= TTY_CTX_SELECTION|flags;
  	ttyctx.sel.clip = clip;
  	ttyctx.sel.data = str;
  	ttyctx.sel.size = len;
+@@ -3065,13 +3090,12 @@ screen_write_setselection(struct screen_write_ctx *ctx, const char *clip,
+ /* Write unmodified string. */
+ void
+ screen_write_rawstring(struct screen_write_ctx *ctx, u_char *str, u_int len,
+-    int allow_invisible_panes)
++    int flags)
+ {
+ 	struct tty_ctx	ttyctx;
+ 
+ 	screen_write_initctx(ctx, &ttyctx, 0, 0);
+-	if (allow_invisible_panes)
+-		ttyctx.flags |= TTY_CTX_INVISIBLE_PANES;
++	ttyctx.flags |= flags;
+ 	ttyctx.data.data = str;
+ 	ttyctx.data.size = len;
+ 
 diff --git a/server-client.c b/server-client.c
 index 9508809..dbc9992 100644
 --- a/server-client.c
@@ -1919,7 +2278,7 @@ index b307484..3a02bee 100644
  .Fl l
  list the waiters for
 diff --git a/tmux.h b/tmux.h
-index b53dae8..c344e66 100644
+index b53dae8..83deb3b 100644
 --- a/tmux.h
 +++ b/tmux.h
 @@ -38,6 +38,7 @@
@@ -1946,15 +2305,16 @@ index b53dae8..c344e66 100644
  	int		valid;
  	int		ignore;
  
-@@ -1865,6 +1868,7 @@ struct tty_ctx {
+@@ -1865,6 +1868,8 @@ struct tty_ctx {
  #define TTY_CTX_OVERLAY_SYNC 0x10
  #define TTY_CTX_CELL_INVALIDATE 0x20
  #define TTY_CTX_PANE_OBSCURED 0x40
 +#define TTY_CTX_SELECTION 0x80
++#define TTY_CTX_HOST_CLIPBOARD 0x100
  
  	union {
  		u_int			 n;
-@@ -2066,6 +2070,7 @@ struct cmd_entry {
+@@ -2066,6 +2071,7 @@ struct cmd_entry {
  #define CMD_CLIENT_CFLAG 0x8
  #define CMD_CLIENT_TFLAG 0x10
  #define CMD_CLIENT_CANFAIL 0x20
@@ -1962,7 +2322,7 @@ index b53dae8..c344e66 100644
  	int		 flags;
  
  	enum cmd_retval	 (*exec)(struct cmd *, struct cmdq_item *);
-@@ -2208,7 +2213,33 @@ typedef void (*overlay_free_cb)(struct client *, void *);
+@@ -2208,7 +2214,33 @@ typedef void (*overlay_free_cb)(struct client *, void *);
  typedef void (*overlay_resize_cb)(struct client *, void *);
  
  /* Client connection. */
@@ -1996,7 +2356,7 @@ index b53dae8..c344e66 100644
  	const char		*name;
  	struct tmuxpeer		*peer;
  	const char		*user;
-@@ -2259,6 +2290,7 @@ struct client {
+@@ -2259,6 +2291,7 @@ struct client {
  
  	struct event		 exit_timer;
  	u_int			 click_button;
@@ -2004,7 +2364,7 @@ index b53dae8..c344e66 100644
  	struct mouse_event	 click_event;
  
  	struct status_line	 status;
-@@ -2308,6 +2340,7 @@ struct client {
+@@ -2308,6 +2341,7 @@ struct client {
  #define CLIENT_WRITE_ACK 0x4000000000ULL
  #define CLIENT_NO_DETACH_ON_DESTROY 0x8000000000ULL
  #define CLIENT_CONTROL_DISCARD 0x10000000000ULL
@@ -2012,7 +2372,7 @@ index b53dae8..c344e66 100644
  #define CLIENT_ALLREDRAWFLAGS		\
  	(CLIENT_REDRAWWINDOW|		\
  	 CLIENT_REDRAWSTATUS|		\
-@@ -3320,6 +3353,19 @@ void	 server_add_accept(int);
+@@ -3320,6 +3354,19 @@ void	 server_add_accept(int);
  void printflike(1, 2) server_add_message(const char *, ...);
  int	 server_create_socket(uint64_t, char **);
  
@@ -2032,7 +2392,7 @@ index b53dae8..c344e66 100644
  /* server-client.c */
  u_int	 server_client_how_many(void);
  void	 server_client_set_overlay(struct client *, u_int, overlay_check_cb,
-@@ -3333,6 +3379,7 @@ void	 server_client_overlay_range(u_int, u_int, u_int, u_int, u_int, u_int,
+@@ -3333,6 +3380,7 @@ void	 server_client_overlay_range(u_int, u_int, u_int, u_int, u_int, u_int,
  void	 server_client_set_key_table(struct client *, const char *);
  const char *server_client_get_key_table(struct client *);
  int	 server_client_check_nested(struct client *);
@@ -2040,7 +2400,7 @@ index b53dae8..c344e66 100644
  int	 server_client_handle_key(struct client *, struct key_event *);
  int	 server_client_handle_key_after(struct client *, struct key_event *,
  	     struct cmdq_item *, struct cmdq_item **);
-@@ -3442,6 +3489,9 @@ struct input_ctx *input_init(struct window_pane *, struct bufferevent *,
+@@ -3442,6 +3490,9 @@ struct input_ctx *input_init(struct window_pane *, struct bufferevent *,
  void	 input_free(struct input_ctx *);
  void	 input_reset(struct input_ctx *, int);
  struct evbuffer *input_pending(struct input_ctx *);
@@ -2050,7 +2410,16 @@ index b53dae8..c344e66 100644
  void	 input_parse_pane(struct window_pane *);
  void	 input_parse_buffer(struct window_pane *, const u_char *, size_t);
  void	 input_parse_screen(struct input_ctx *, struct screen *,
-@@ -3877,6 +3927,7 @@ int		 layout_cell_has_tiled_child(struct layout_cell *);
+@@ -3646,7 +3697,7 @@ void	 screen_write_collect_add(struct screen_write_ctx *,
+ 	     const struct grid_cell *);
+ void	 screen_write_cell(struct screen_write_ctx *, const struct grid_cell *);
+ void	 screen_write_setselection(struct screen_write_ctx *, const char *,
+-	     u_char *, u_int);
++	     u_char *, u_int, int);
+ void	 screen_write_rawstring(struct screen_write_ctx *, u_char *, u_int,
+ 	     int);
+ #ifdef ENABLE_SIXEL
+@@ -3877,6 +3928,7 @@ int		 layout_cell_has_tiled_child(struct layout_cell *);
  int		 layout_add_horizontal_border(struct layout_cell *,
  		     struct layout_cell *, int);
  void		 layout_fix_offsets(struct window *);
@@ -2058,7 +2427,7 @@ index b53dae8..c344e66 100644
  void		 layout_fix_panes(struct window *, struct window_pane *);
  void		 layout_resize_adjust(struct window *, struct layout_cell *,
  		     enum layout_type, int);
-@@ -4144,6 +4195,11 @@ char		*utf8_rpadcstr(const char *, u_int);
+@@ -4144,6 +4196,11 @@ char		*utf8_rpadcstr(const char *, u_int);
  int		 utf8_cstrhas(const char *, const struct utf8_data *);
  
  /* osdep-*.c */
@@ -2117,10 +2486,43 @@ index 7125dca..3cb4d79 100644
  
  	/* Fire the key. */
 diff --git a/tty.c b/tty.c
-index c630e8c..55dfac0 100644
+index c630e8c..9f542c0 100644
 --- a/tty.c
 +++ b/tty.c
-@@ -1054,7 +1054,7 @@ tty_update_client_offset(struct client *c)
+@@ -640,15 +640,10 @@ tty_putcode_ss(struct tty *tty, enum tty_code_code code, const char *a,
+ }
+ 
+ static void
+-tty_add(struct tty *tty, const char *buf, size_t len)
++tty_queue(struct tty *tty, const char *buf, size_t len)
+ {
+ 	struct client	*c = tty->client;
+ 
+-	if (tty->flags & TTY_BLOCK) {
+-		tty->discarded += len;
+-		return;
+-	}
+-
+ 	evbuffer_add(tty->out, buf, len);
+ 	log_debug("%s: %.*s", c->name, (int)len, buf);
+ 	c->written += len;
+@@ -660,6 +655,15 @@ tty_add(struct tty *tty, const char *buf, size_t len)
+ 		event_add(&tty->event_out, NULL);
+ }
+ 
++static void
++tty_add(struct tty *tty, const char *buf, size_t len)
++{
++	if (tty->flags & TTY_BLOCK)
++		tty->discarded += len;
++	else
++		tty_queue(tty, buf, len);
++}
++
+ void
+ tty_puts(struct tty *tty, const char *s)
+ {
+@@ -1054,7 +1058,7 @@ tty_update_client_offset(struct client *c)
  {
  	u_int	ox, oy, sx, sy;
  
@@ -2129,7 +2531,7 @@ index c630e8c..55dfac0 100644
  		return;
  
  	c->tty.oflag = tty_window_offset1(&c->tty, &ox, &oy, &sx, &sy);
-@@ -1549,6 +1549,17 @@ tty_set_client_cb(struct tty_ctx *ttyctx, struct client *c)
+@@ -1549,6 +1553,17 @@ tty_set_client_cb(struct tty_ctx *ttyctx, struct client *c)
  {
  	struct window_pane	*wp = ttyctx->arg;
  
@@ -2147,15 +2549,60 @@ index c630e8c..55dfac0 100644
  	if (c->session->curw->window != wp->window)
  		return (0);
  	if (wp->layout_cell == NULL)
-@@ -1640,6 +1651,8 @@ tty_client_ready(const struct tty_ctx *ctx, struct client *c)
+@@ -1640,6 +1655,8 @@ tty_client_ready(const struct tty_ctx *ctx, struct client *c)
  	 */
  	if (ctx->flags & TTY_CTX_INVISIBLE_PANES)
  		return (1);
-+	if ((ctx->flags & TTY_CTX_SELECTION) && c->pane_client != NULL)
++	if (ctx->flags & TTY_CTX_SELECTION)
 +		return (1);
  
  	if (c->flags & CLIENT_REDRAWWINDOW)
  		return (0);
+@@ -2149,8 +2166,9 @@ void
+ tty_set_selection(struct tty *tty, const char *clip, const char *buf,
+     size_t len)
+ {
+-	char	*encoded;
+-	size_t	 size;
++	const char	*sequence;
++	char		*encoded;
++	size_t		 size;
+ 
+ 	if (~tty->flags & TTY_STARTED)
+ 		return;
+@@ -2162,7 +2180,9 @@ tty_set_selection(struct tty *tty, const char *clip, const char *buf,
+ 
+ 	b64_ntop(buf, len, encoded, size);
+ 	tty->flags |= TTY_NOBLOCK;
+-	tty_putcode_ss(tty, TTYC_MS, clip, encoded);
++	sequence = tty_term_string_ss(tty->term, TTYC_MS, clip, encoded);
++	if (*sequence != '\0')
++		tty_queue(tty, sequence, strlen(sequence));
+ 
+ 	free(encoded);
+ }
+diff --git a/window-copy.c b/window-copy.c
+index 25b3a71..c74eddb 100644
+--- a/window-copy.c
++++ b/window-copy.c
+@@ -6109,7 +6109,7 @@ window_copy_copy_buffer(struct window_mode_entry *wme, const char *prefix,
+ 			wp->flags &= ~PANE_REDRAW;
+ 		}
+ 		screen_write_start_pane(&ctx, wp, NULL);
+-		screen_write_setselection(&ctx, "", buf, len);
++		screen_write_setselection(&ctx, "", buf, len, 0);
+ 		screen_write_stop(&ctx);
+ 		wp->flags |= redraw;
+ 		events_fire_pane("pane-set-clipboard", wp);
+@@ -6195,7 +6195,7 @@ window_copy_append_selection(struct window_mode_entry *wme)
+ 
+ 	if (options_get_number(global_options, "set-clipboard") != 0) {
+ 		screen_write_start_pane(&ctx, wp, NULL);
+-		screen_write_setselection(&ctx, "", buf, len);
++		screen_write_setselection(&ctx, "", buf, len, 0);
+ 		screen_write_stop(&ctx);
+ 		events_fire_pane("pane-set-clipboard", wp);
+ 	}
 diff --git a/window.c b/window.c
 index 775afcb..355452b 100644
 --- a/window.c
