@@ -182,16 +182,11 @@ more privileged consumer. interrupted activation must remain retryable.
 | `tailscale.serve` | reconcile private mapping; no tailscale restart |
 | `system.reboot` | report only |
 
-tmux version selection and activation belong to `lib/tmux.sh` on each host.
-resolve the latest stable tag from the official release endpoint and verify the
-installed executable against it. homebrew and pacman retain workstation package
-ownership; fail apply if their candidate has not caught up. ubuntu apt supplies
-build dependencies; compile the official release and atomically install the
-verified binary at `/usr/local/bin/tmux`, leaving apt's `/usr/bin/tmux` untouched.
-an unchanged version is not rebuilt. download, build or verification failures
-must leave the installed binary intact. skid uses `/usr/local/bin/tmux` on devbox
-and the native package paths on workstations. skid owns detection of its tmux
-installation; dev-server writes no product host-config or tested-version receipt. ordinary host apply continues to defer that destructive restart.
+`lib/tmux.sh` stages the verified upstream source and pane-client patch without
+changing the installed client. apply verifies the installed pin. the quiet-window
+operator publishes it at `~/.local/bin/tmux` on linux and the existing launchd
+tmux path on macbook. skid owns empty-server retirement and verifies its own
+terminal service. ordinary host apply defers terminal activation.
 
 package installation precedes activation; dotfiles install the config first.
 skid is the sole workspace recovery owner. resurrect and continuum are no longer installed or

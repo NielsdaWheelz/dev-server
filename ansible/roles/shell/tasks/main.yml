@@ -4,15 +4,15 @@
     set -euo pipefail
     source "/home/{{ devbox_user }}/.local/share/dev-server/lib/common.sh"
     source "/home/{{ devbox_user }}/.local/share/dev-server/lib/tmux.sh"
-    tmux_verify_pin /usr/local/bin/tmux
+    tmux_verify_pin "/home/{{ devbox_user }}/.local/bin/tmux"
   args:
     executable: /bin/bash
+  become_user: "{{ devbox_user }}"
   changed_when: false
 
 - name: Install managed dotfiles
   ansible.builtin.shell: |
     set -euo pipefail
-    export PATH="/usr/local/bin:$PATH"
     dev_server_home_dir="/home/{{ devbox_user }}"
     dev_server_assets_root="/home/{{ devbox_user }}/.local/share/dev-server/assets"
     source "/home/{{ devbox_user }}/.local/share/dev-server/lib/common.sh"
@@ -26,6 +26,7 @@
   register: shell_dotfiles_apply
   environment:
     HOME: "/home/{{ devbox_user }}"
+    PATH: "/home/{{ devbox_user }}/bin:/home/{{ devbox_user }}/.local/bin:/usr/local/bin:/usr/bin:/bin"
   changed_when: >-
     shell_dotfiles_apply.stdout is regex('(?m)^(INSTALLED|UPDATED|CHANGED|RELOADED)  ')
 

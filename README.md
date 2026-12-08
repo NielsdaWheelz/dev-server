@@ -44,9 +44,11 @@ terminal activation separate.
 stage while the current release serves work. in the agreed quiet window, pause
 new starts and drain the default and private servers. abort before publishing if
 work needs to resume. retain and hash the outgoing client outside the publish
-paths. test that it can reach the old server with its required libraries. publish
-the staged tmux at the native and configured service launch paths. run the staged
-skid binary with `update --retire-empty-tmux OUTGOING`. tmux rechecks emptiness
+paths. test that it can reach the old server with its required libraries. on
+linux, publish the pin at `~/.local/bin/tmux`, update the skid user unit to that
+absolute path and reload systemd without restarting the unit. on macbook,
+publish at the existing launchd tmux path. run the staged skid binary with
+`update --retire-empty-tmux OUTGOING`. tmux rechecks emptiness
 when it exits. this command checks the new service using a disposable pane.
 keep starts paused if any host fails. then update gateways, desktop and phone
 together and verify installed visits. delete the retained client after retirement.
