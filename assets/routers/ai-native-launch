@@ -1,17 +1,70 @@
 #!/usr/bin/env bash
 
 ai_profile_launch() {
-  local provider="$1" executable="$2" address
+  local provider="$1" executable="$2" address prior_pid="${SKID_NATIVE_RECEIVER_PID:-}"
   shift 2
   [[ -z "${SKID_MANAGED_SOCKET:-}" ]] || return 78
-  unset SKID_REPLY_TO
+  unset SKID_REPLY_TO SKID_NATIVE_RECEIVER_PID SKID_NATIVE_PROFILE SKID_NATIVE_ACCESS SKID_NATIVE_CWD SKID_NATIVE_ARGV_SHA256
   if [[ -n "${TMUX_PANE:-}" && -t 0 && -t 1 ]] &&
     address="$(skid peer-address "$provider" "$$")"; then
     export SKID_REPLY_TO="$address"
   fi
+  if [[ -n "${SKID_REPLY_TO:-}" ]]; then
+    export SKID_NATIVE_RECEIVER_PID="$$"
+    # Record only the bounded default manual invocation or an argv digest
+    # that a Skid birth can compare with its original model and effort.
+    if [[ ("$provider" == codex && ("${1:-}" == --yolo || "${1:-}" == --dangerously-bypass-approvals-and-sandbox)) ||
+          ("$provider" == claude && "${1:-}" == --dangerously-skip-permissions) ]]; then
+      if [[ "$#" == 1 || ("$#" == 3 && (("$provider" == codex && "$2" == resume) || ("$provider" == claude && "$2" == --resume)) && "$3" =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$) ]]; then
+        export SKID_NATIVE_ACCESS=explicit-bypass
+      fi
+      if [[ "${SKID_NATIVE_RECEIVER_BIRTH:-}" == 1 ]]; then
+        local arg digest hash=(sha256sum)
+        command -v sha256sum >/dev/null || hash=(shasum -a 256)
+        if digest="$(for arg in "${@:2}"; do printf '%s\0' "$arg"; done | "${hash[@]}")"; then
+          export SKID_NATIVE_ARGV_SHA256="${digest%% *}"
+        fi
+      fi
+      export SKID_NATIVE_PROFILE="${0##*/}"
+      SKID_NATIVE_CWD="$(pwd -P)" && export SKID_NATIVE_CWD
+    fi
+  fi
+  # The originating shell closes this record with the foreground command's
+  # wait status. Keep its real child and process group intact across exec.
+  if [[ -n "${SKID_REPLY_TO:-}" && "${SKID_NATIVE_WAIT_PARENT:-}" == "$PPID" &&
+        "${SKID_NATIVE_WAIT_NONCE:-}" =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]]; then
+    local wait_dir="$HOME/.local/state/dev-server/native-waits" record
+    record="$wait_dir/$PPID"
+    if ! (umask 077
+          mkdir -p -- "$wait_dir" &&
+          printf '%s %s running\n' "$SKID_NATIVE_WAIT_NONCE" "$$" >"$record.$SKID_NATIVE_WAIT_NONCE" &&
+          mv -f -- "$record.$SKID_NATIVE_WAIT_NONCE" "$record") 2>/dev/null; then
+      unset SKID_NATIVE_WAIT_NONCE SKID_NATIVE_WAIT_PARENT
+    fi
+  else
+    unset SKID_NATIVE_WAIT_NONCE SKID_NATIVE_WAIT_PARENT
+  fi
   if [[ "$provider" == codex && -n "${SKID_REPLY_TO:-}" ]]; then
+    # A child started in the provider's shell must open its own report. Keep a
+    # receipt explicitly supplied by Skid for this dispatch or by the caller.
+    if [[ -n "$prior_pid" && -z "${SKID_NATIVE_RECEIVER_BIRTH:-}" ]]; then
+      unset CODEX_TUI_RECEIVER_FILE CODEX_TUI_RECEIVER_LAUNCH
+    fi
+    if [[ -z "${CODEX_TUI_RECEIVER_FILE:-}" && -z "${CODEX_TUI_RECEIVER_LAUNCH:-}" && "${CODEX_HOME:-}" == /* ]]; then
+      local dir="$CODEX_HOME/skid-receivers" nonce
+      if [[ -r /proc/sys/kernel/random/uuid ]]; then
+        read -r nonce </proc/sys/kernel/random/uuid || nonce=''
+      else
+        nonce="$(uuidgen 2>/dev/null | tr '[:upper:]' '[:lower:]')" || nonce=''
+      fi
+      if [[ "$nonce" =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]] &&
+        (umask 077; mkdir -p -- "$dir"); then
+        export CODEX_TUI_RECEIVER_FILE="$dir/$$.json" CODEX_TUI_RECEIVER_LAUNCH="$nonce"
+      fi
+    fi
     # Codex preserves a loaded daemon thread's tool environment on rejoin.
     set -- --no-daemon -c "shell_environment_policy.set.SKID_REPLY_TO=\"$SKID_REPLY_TO\"" "$@"
   fi
+  unset SKID_NATIVE_RECEIVER_BIRTH
   exec "$executable" "$@"
 }

@@ -43,3 +43,41 @@ alias claude-work2='claude-work2 --dangerously-skip-permissions'
 alias codex='codex --yolo'
 alias codex-work='codex-work --yolo'
 alias codex-work2='codex-work2 --yolo'
+
+# Observe the status in the interactive shell that actually waits. Qualify one
+# ordinary external command; leave pipelines, lists, exec and jobs alone.
+_devbox_profile_preexec() {
+  unset SKID_NATIVE_WAIT_NONCE SKID_NATIVE_WAIT_PARENT
+  [[ -o interactive && -o monitor && -t 0 && -t 1 && -n ${TMUX_PANE:-} && $ZSH_SUBSHELL == 0 ]] || return 0
+  local uuid='[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
+  local plain="^(codex(-work2?)?( resume ${uuid})?|claude-work2?( --resume ${uuid})?)$"
+  [[ $1 =~ $plain ]] || return 0
+  local name=${1%% *} flag='--yolo' nonce
+  [[ $name == claude-* ]] && flag='--dangerously-skip-permissions'
+  [[ ${aliases[$name]-} == "$name $flag" && ${+functions[$name]} == 0 && $3 == "$name $flag${1#$name}" ]] || return 0
+  if [[ -r /proc/sys/kernel/random/uuid ]]; then
+    IFS= read -r nonce </proc/sys/kernel/random/uuid || return 0
+  else
+    nonce="$(command uuidgen 2>/dev/null)" || return 0
+    nonce=${(L)nonce}
+  fi
+  [[ $nonce =~ "^${uuid}$" ]] || return 0
+  export SKID_NATIVE_WAIT_NONCE="$nonce" SKID_NATIVE_WAIT_PARENT="$$"
+}
+
+_devbox_profile_precmd() {
+  local result=$? nonce=${SKID_NATIVE_WAIT_NONCE:-}
+  unset SKID_NATIVE_WAIT_NONCE SKID_NATIVE_WAIT_PARENT
+  [[ -n $nonce && $ZSH_SUBSHELL == 0 ]] || return 0
+  local record="$HOME/.local/state/dev-server/native-waits/$$" armed child phase
+  [[ -f $record ]] || return 0
+  IFS=' ' read -r armed child phase <"$record" || return 0
+  [[ $armed == "$nonce" && $child == <1-> && $phase == running ]] || return 0
+  (umask 077
+   print -r -- "$nonce $child $result" >"$record.$nonce" &&
+     command mv -f -- "$record.$nonce" "$record") 2>/dev/null || :
+}
+
+autoload -Uz add-zsh-hook
+add-zsh-hook preexec _devbox_profile_preexec
+add-zsh-hook precmd _devbox_profile_precmd
