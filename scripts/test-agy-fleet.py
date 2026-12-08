@@ -149,8 +149,13 @@ class AgyFleetTests(unittest.TestCase):
         revision = 'skidbladnir_provisioning_revision "$@"'
         expected = shell(revision, ROOT)
         self.assertEqual(expected.returncode, 0, expected.stderr)
-        self.assertEqual(shell(revision, copy).stdout, expected.stdout)
-        for dependency in ("assets/routers/agy-observer", "assets/memory/profile-env.sh"):
+        (copy / "assets/skidbladnir/retired-release.json").write_text("{}\n")
+        installed = shell(revision, copy)
+        self.assertEqual(installed.returncode, 0, installed.stderr)
+        self.assertEqual(installed.stdout, expected.stdout)
+        for dependency in ("assets/skidbladnir/config.yaml", "assets/skidbladnir/bootstrap-pin.json",
+                           "assets/skidbladnir/agy-assignment-reader-pin",
+                           "assets/routers/agy-observer", "assets/memory/profile-env.sh"):
             with self.subTest(dependency=dependency):
                 path = copy / dependency
                 contents = path.read_bytes()
