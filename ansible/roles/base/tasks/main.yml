@@ -97,6 +97,8 @@
     name:
       - bat
       - bison
+      - autoconf
+      - automake
       - build-essential
       - ca-certificates
       - curl
@@ -120,6 +122,7 @@
       - jq
       - libevent-dev
       - libncurses-dev
+      - libutf8proc-dev
       - locales
       - mosh
       - ncdu

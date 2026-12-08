@@ -1,65 +1,51 @@
 #!/usr/bin/env bash
 
-tmux_latest_stable_version() {
-  local release_url
-  local LC_ALL=C
-
-  release_url="$(curl --fail --location --silent --show-error \
-    --proto '=https' --proto-redir '=https' --tlsv1.2 \
-    --output /dev/null --write-out '%{url_effective}' \
-    https://github.com/tmux/tmux/releases/latest)" ||
-    die 'could not resolve the latest stable tmux release'
-  [[ "$release_url" =~ ^https://github\.com/tmux/tmux/releases/tag/([0-9]+\.[0-9]+[a-z]?)$ ]] ||
-    die "invalid stable tmux release URL: $release_url"
-  printf '%s\n' "${BASH_REMATCH[1]}"
-}
-
-tmux_verify_stable_version() {
-  (($# <= 2)) || die 'tmux_verify_stable_version takes an optional binary and version'
-  local binary="${1:-tmux}" version="${2:-}" observed
-
-  if [[ -z "$version" ]]; then
-    version="$(tmux_latest_stable_version)" || return 1
-  fi
+tmux_verify_pin() {
+  local binary="${1:?tmux binary required}" observed
   observed="$("$binary" -V)" || die "could not read tmux version: $binary"
-  [[ "$observed" == "tmux $version" ]] ||
-    die "latest stable tmux is $version; $binary reports $observed"
+  [[ "$observed" == 'tmux 3.8-skid1' ]] || die "expected tmux 3.8-skid1 at $binary"
 }
 
-# Ubuntu's repository candidate need not follow upstream stable releases.
-# Keep the locally built executable separate from apt-owned /usr/bin/tmux.
-tmux_install_latest_stable() (
-  ((EUID == 0)) || die 'installing Ubuntu tmux requires root'
-  local version build_dir observed
-  local target=/usr/local/bin/tmux
-
-  require_cmd curl tar make cc
-  [[ ! -L "$target" && (! -e "$target" || -f "$target") ]] ||
-    die "tmux installation target is not a regular file: $target"
-  version="$(tmux_latest_stable_version)" || return 1
-  if [[ -x "$target" ]] && observed="$("$target" -V)" &&
-    [[ "$observed" == "tmux $version" && "$(file_mode "$target")" == 755 ]]; then
-    return 0
-  fi
-
-  build_dir="$(mktemp -d "${TMPDIR:-/tmp}/dev-server-tmux.XXXXXX")" ||
-    die 'could not create the tmux build directory'
+# Build without changing the current client or server. The quiet-window
+# operator publishes the verified artifact only after every host drains.
+tmux_build_pinned() (
+  (($# == 1)) || die 'tmux_build_pinned needs an output path'
+  local target="$1" build_dir assets checksum
+  local -a configure=(--enable-utf8proc)
+  [[ "$target" == /* && ! -e "$target" && ! -L "$target" ]] || die 'tmux staging needs a new absolute output path'
+  assets="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+  checksum="$(cat "$assets/tmux-3.8-skid1.patch.sha256")" || die 'tmux patch checksum is missing'
+  [[ "$checksum" =~ ^[a-f0-9]{64}$ ]] || die 'invalid tmux patch checksum'
+  [[ "$(dev_server_sha256 "$assets/tmux-3.8-skid1.patch")" == "$checksum" ]] || die 'tmux patch digest mismatch'
+  require_cmd curl tar git autoreconf make cc pkg-config
+  build_dir="$(mktemp -d "${TMPDIR:-/tmp}/dev-server-tmux.XXXXXX")" || die 'could not create tmux build directory'
   trap 'rm -rf -- "$build_dir"' EXIT
   trap 'exit 129' HUP
   trap 'exit 130' INT
   trap 'exit 143' TERM
   dev_server_download \
-    "https://github.com/tmux/tmux/releases/download/$version/tmux-$version.tar.gz" \
-    "$build_dir/tmux.tar.gz" || die 'could not download stable tmux'
-  tar -xzf "$build_dir/tmux.tar.gz" -C "$build_dir" ||
-    die 'could not extract stable tmux'
-  cd "$build_dir/tmux-$version" || die 'tmux source directory is missing'
-  ./configure --prefix=/usr/local || die 'could not configure stable tmux'
-  make -j2 || die 'could not build stable tmux'
-  tmux_verify_stable_version "$build_dir/tmux-$version/tmux" "$version" || return 1
-  ensure_directory /usr/local/bin 0755 || return 1
-  install_managed_file "$build_dir/tmux-$version/tmux" "$target" 0755 tmux.binary || return 1
-  tmux_verify_stable_version "$target" "$version"
+    'https://github.com/tmux/tmux/releases/download/3.8/tmux-3.8.tar.gz' \
+    "$build_dir/tmux.tar.gz" || die 'could not download pinned tmux'
+  [[ "$(dev_server_sha256 "$build_dir/tmux.tar.gz")" == 'e79c699c7e949dccd0a4a125e17b8d1261e311b16979dbc8eb34542f3966d82e' ]] ||
+    die 'tmux source digest mismatch'
+  tar -xzf "$build_dir/tmux.tar.gz" -C "$build_dir" || die 'could not extract pinned tmux'
+  cd "$build_dir/tmux-3.8" || die 'tmux source directory is missing'
+  git apply --whitespace=error "$assets/tmux-3.8-skid1.patch" || die 'could not apply pane-client patch'
+  autoreconf -fi || die 'could not regenerate tmux configuration'
+  if [[ "$(uname -s)" == Darwin ]]; then
+    local prefix flags dir
+    prefix="$(brew --prefix)" || return 1
+    flags=''
+    for dir in libevent ncurses utf8proc jemalloc; do
+      flags="${flags:+$flags:}$prefix/opt/$dir/lib/pkgconfig"
+    done
+    export PKG_CONFIG_PATH="$flags${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+    configure=(--enable-utf8proc --enable-jemalloc)
+  fi
+  ./configure "${configure[@]}" || die 'could not configure pinned tmux'
+  make -j2 || die 'could not build pinned tmux'
+  tmux_verify_pin "$build_dir/tmux-3.8/tmux" || return 1
+  install_managed_file "$build_dir/tmux-3.8/tmux" "$target" 0755 tmux.binary
 )
 
 # 0: live, including zero sessions; 1: absent; 2: observation failed.
@@ -97,7 +83,7 @@ tmux_report_binary_activation() {
     }
     if [[ "$server_version" != "${client_version#tmux }" ]]; then
       render_result DEFERRED tmux \
-        "running sessions use the prior server. keep it running to preserve live shells. schedule terminal reconstruction separately with the reviewed installer and --restart-terminals from outside tmux."
+        "running sessions use the prior server. wait for existing terminals and activate during a quiet window."
     fi
     return 0
   else

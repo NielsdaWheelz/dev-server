@@ -1,0 +1,1709 @@
+diff --git a/Makefile.am b/Makefile.am
+index 60770fd..e4d00c8 100644
+--- a/Makefile.am
++++ b/Makefile.am
+@@ -198,6 +198,7 @@ dist_tmux_SOURCES = \
+ 	screen-write.c \
+ 	screen.c \
+ 	server-acl.c \
++	pane-client.c \
+ 	server-client.c \
+ 	server-fn.c \
+ 	server.c \
+diff --git a/client.c b/client.c
+index 97f0538..bed7372 100644
+--- a/client.c
++++ b/client.c
+@@ -264,6 +264,8 @@ client_main(struct event_base *base, int argc, char **argv, uint64_t flags,
+ 		if (pr->status == CMD_PARSE_SUCCESS) {
+ 			if (cmd_list_any_have(pr->cmdlist, CMD_STARTSERVER))
+ 				flags |= CLIENT_STARTSERVER;
++			if (cmd_list_any_have(pr->cmdlist, CMD_PANE_CONTROL))
++				flags |= CLIENT_PANE_CONTROL;
+ 			cmd_list_free(pr->cmdlist);
+ 		} else
+ 			free(pr->error);
+@@ -364,6 +366,8 @@ client_main(struct event_base *base, int argc, char **argv, uint64_t flags,
+ 	client_send_identify(ttynam, termname, caps, ncaps, cwd, feat);
+ 	tty_term_free_list(caps, ncaps);
+ 	proc_flush_peer(client_peer);
++	if (client_flags & CLIENT_PANE_CONTROL)
++		close(STDOUT_FILENO);
+ 
+ 	/* Send first command. */
+ 	if (msg == MSG_COMMAND) {
+@@ -400,14 +404,17 @@ client_main(struct event_base *base, int argc, char **argv, uint64_t flags,
+ 	proc_loop(client_proc, NULL);
+ 
+ 	/* Run command if user requested exec, instead of exiting. */
+-	if (client_exittype == MSG_EXEC) {
++	if (client_exittype == MSG_EXEC && !(flags & CLIENT_PANE_CONTROL)) {
+ 		if (client_flags & CLIENT_CONTROLCONTROL)
+ 			tcsetattr(STDOUT_FILENO, TCSAFLUSH, &saved_tio);
+ 		client_exec(client_execshell, client_execcmd);
+ 	}
+ 
+ 	/* Print the exit message, if any, and exit. */
+-	if (client_attached) {
++	if (flags & CLIENT_PANE_CONTROL) {
++		if (client_exitreason != CLIENT_EXIT_NONE)
++			fprintf(stderr, "%s\n", client_exit_message());
++	} else if (client_attached) {
+ 		if (client_exitreason != CLIENT_EXIT_NONE)
+ 			printf("[%s]\n", client_exit_message());
+ 
+diff --git a/cmd-find.c b/cmd-find.c
+index 183e552..a06cf79 100644
+--- a/cmd-find.c
++++ b/cmd-find.c
+@@ -884,6 +884,18 @@ cmd_find_from_client(struct cmd_find_state *fs, struct client *c, int flags)
+ 	if (c == NULL)
+ 		return (cmd_find_from_nothing(fs, flags));
+ 
++	if (c->pane_client != NULL) {
++		struct winlink *wl;
++
++		wp = pane_client_pane(c);
++		if ((wl = pane_client_winlink(c, wp)) == NULL) {
++			cmd_find_clear_state(fs, flags);
++			return (-1);
++		}
++		cmd_find_from_winlink_pane(fs, wl, wp, flags);
++		return (0);
++	}
++
+ 	/* If this is an attached client, all done. */
+ 	if (c->session != NULL) {
+ 		cmd_find_clear_state(fs, flags);
+diff --git a/cmd-queue.c b/cmd-queue.c
+index e84c265..0c4032e 100644
+--- a/cmd-queue.c
++++ b/cmd-queue.c
+@@ -622,6 +622,16 @@ cmdq_fire_command(struct cmdq_item *item)
+ 	if (retval == CMD_RETURN_ERROR)
+ 		goto out;
+ 
++	if (saved != NULL && saved->pane_client != NULL) {
++		struct window_pane *wp = pane_client_pane(saved);
++
++		if (wp == NULL ||
++		    (item->target.wp != NULL && item->target.wp != wp) ||
++		    (item->source.wp != NULL && item->source.wp != wp)) {
++			retval = CMD_RETURN_ERROR;
++			goto out;
++		}
++	}
+ 	retval = entry->exec(cmd, item);
+ 	if (retval == CMD_RETURN_ERROR)
+ 		goto out;
+diff --git a/cmd-select-pane.c b/cmd-select-pane.c
+index e23ca0a..fbd27b9 100644
+--- a/cmd-select-pane.c
++++ b/cmd-select-pane.c
+@@ -161,6 +161,10 @@ cmd_select_pane_exec(struct cmd *self, struct cmdq_item *item)
+ 	const char		*style;
+ 	struct options_entry	*o;
+ 	int			 visible, Zflag = args_has(args, 'Z');
++	struct client		*c = cmdq_get_client(item);
++
++	if (c != NULL && c->pane_client != NULL)
++		return (CMD_RETURN_NORMAL);
+ 
+ 	if (entry == &cmd_last_pane_entry || args_has(args, 'l')) {
+ 		/*
+diff --git a/cmd.c b/cmd.c
+index 64fc0bb..f32d577 100644
+--- a/cmd.c
++++ b/cmd.c
+@@ -28,6 +28,7 @@
+ #include "tmux.h"
+ 
+ extern const struct cmd_entry cmd_attach_session_entry;
++extern const struct cmd_entry cmd_attach_pane_entry;
+ extern const struct cmd_entry cmd_bind_key_entry;
+ extern const struct cmd_entry cmd_break_pane_entry;
+ extern const struct cmd_entry cmd_capture_pane_entry;
+@@ -122,6 +123,7 @@ extern const struct cmd_entry cmd_wait_for_entry;
+ 
+ const struct cmd_entry *cmd_table[] = {
+ 	&cmd_attach_session_entry,
++	&cmd_attach_pane_entry,
+ 	&cmd_bind_key_entry,
+ 	&cmd_break_pane_entry,
+ 	&cmd_capture_pane_entry,
+@@ -766,6 +768,17 @@ cmd_mouse_at(struct window_pane *wp, struct mouse_event *m, u_int *xp,
+ {
+ 	u_int	x, y;
+ 
++	if (m->pane_local) {
++		x = last ? m->lx : m->x;
++		y = last ? m->ly : m->y;
++		if (m->wp != (int)wp->id || x >= wp->sx || y >= wp->sy)
++			return (-1);
++		if (xp != NULL)
++			*xp = x;
++		if (yp != NULL)
++			*yp = y;
++		return (0);
++	}
+ 	if (last) {
+ 		x = m->lx + m->ox;
+ 		y = m->ly + m->oy;
+@@ -832,7 +845,7 @@ cmd_mouse_pane(struct mouse_event *m, struct session **sp,
+ 		if (!window_has_pane(wl->window, wp))
+ 			return (NULL);
+ 	}
+-	if (wl->window->modal != NULL && wp != wl->window->modal)
++	if (!m->pane_local && wl->window->modal != NULL && wp != wl->window->modal)
+ 		return (NULL);
+ 
+ 	if (wlp != NULL)
+diff --git a/configure.ac b/configure.ac
+index 9b325bc..8e190f8 100644
+--- a/configure.ac
++++ b/configure.ac
+@@ -1,6 +1,6 @@
+ # configure.ac
+ 
+-AC_INIT([tmux], 3.8)
++AC_INIT([tmux], 3.8-skid1)
+ AC_PREREQ([2.60])
+ 
+ AC_CONFIG_AUX_DIR(etc)
+diff --git a/format.c b/format.c
+index 26a64f9..ccd5b39 100644
+--- a/format.c
++++ b/format.c
+@@ -2584,6 +2584,15 @@ format_cb_pane_pid(struct format_tree *ft)
+ 	return (NULL);
+ }
+ 
++static void *
++format_cb_pane_spawn_serial(struct format_tree *ft)
++{
++	if (ft->wp != NULL && ft->wp->fd != -1)
++		return (format_printf("%llu",
++		    (unsigned long long)ft->wp->spawn_serial));
++	return (NULL);
++}
++
+ /* Callback for pane_pipe. */
+ static void *
+ format_cb_pane_pipe(struct format_tree *ft)
+@@ -3951,6 +3960,9 @@ static const struct format_table_entry format_table[] = {
+ 	{ "pane_search_string", FORMAT_TABLE_STRING,
+ 	  format_cb_pane_search_string
+ 	},
++	{ "pane_spawn_serial", FORMAT_TABLE_STRING,
++	  format_cb_pane_spawn_serial
++	},
+ 	{ "pane_start_command", FORMAT_TABLE_STRING,
+ 	  format_cb_start_command
+ 	},
+diff --git a/input-keys.c b/input-keys.c
+index 4cade4e..da59a96 100644
+--- a/input-keys.c
++++ b/input-keys.c
+@@ -806,7 +806,7 @@ input_key_mouse(struct window_pane *wp, struct mouse_event *m)
+ 		return;
+ 	if (cmd_mouse_at(wp, m, &x, &y, 0) != 0)
+ 		return;
+-	if (!window_pane_is_visible(wp))
++	if (!m->pane_local && !window_pane_is_visible(wp))
+ 		return;
+ 	if (!input_key_get_mouse(s, m, x, y, &buf, &len))
+ 		return;
+diff --git a/input.c b/input.c
+index 2fef558..9cf9f30 100644
+--- a/input.c
++++ b/input.c
+@@ -1957,6 +1957,8 @@ input_csi_dispatch_rm_private(struct input_ctx *ictx)
+ 		case 1001:
+ 		case 1002:
+ 		case 1003:
++			if (ictx->wp != NULL && (sctx->s->mode & ALL_MOUSE_MODES))
++				server_client_mouse_mode_changed(ictx->wp);
+ 			screen_write_mode_clear(sctx, ALL_MOUSE_MODES);
+ 			break;
+ 		case 1004:
+@@ -2024,9 +2026,13 @@ input_csi_dispatch_sm_private(struct input_ctx *ictx)
+ 	struct screen_write_ctx	*sctx = &ictx->ctx;
+ 	struct grid_cell	*gc = &ictx->cell.cell;
+ 	u_int			 i;
++	int			 parameter;
++	static const int	 mouse_modes[] = { MODE_MOUSE_STANDARD, 0,
++	    MODE_MOUSE_BUTTON, MODE_MOUSE_ALL };
+ 
+ 	for (i = 0; i < ictx->param_list_len; i++) {
+-		switch (input_get(ictx, i, 0, -1)) {
++		parameter = input_get(ictx, i, 0, -1);
++		switch (parameter) {
+ 		case -1:
+ 			break;
+ 		case 1:		/* DECCKM */
+@@ -2051,16 +2057,13 @@ input_csi_dispatch_sm_private(struct input_ctx *ictx)
+ 			screen_write_mode_set(sctx, MODE_CURSOR);
+ 			break;
+ 		case 1000:
+-			screen_write_mode_clear(sctx, ALL_MOUSE_MODES);
+-			screen_write_mode_set(sctx, MODE_MOUSE_STANDARD);
+-			break;
+ 		case 1002:
+-			screen_write_mode_clear(sctx, ALL_MOUSE_MODES);
+-			screen_write_mode_set(sctx, MODE_MOUSE_BUTTON);
+-			break;
+ 		case 1003:
++			if (ictx->wp != NULL &&
++			    !(sctx->s->mode & ALL_MOUSE_MODES))
++				server_client_mouse_mode_changed(ictx->wp);
+ 			screen_write_mode_clear(sctx, ALL_MOUSE_MODES);
+-			screen_write_mode_set(sctx, MODE_MOUSE_ALL);
++			screen_write_mode_set(sctx, mouse_modes[parameter - 1000]);
+ 			break;
+ 		case 1004:
+ 			screen_write_mode_set(sctx, MODE_FOCUSON);
+@@ -3598,6 +3601,8 @@ input_add_request(struct input_ctx *ictx, enum input_request_type type, int idx)
+ 			continue;
+ 		if (loop->session == NULL || !session_has(loop->session, w))
+ 			continue;
++		if (loop->pane_client != NULL && pane_client_pane(loop) != wp)
++			continue;
+ 		if (~loop->tty.flags & TTY_STARTED)
+ 			continue;
+ 		if (c == NULL)
+diff --git a/layout.c b/layout.c
+index 74c3c29..ca90623 100644
+--- a/layout.c
++++ b/layout.c
+@@ -869,6 +869,116 @@ layout_resize(struct window *w, u_int sx, u_int sy)
+ 	layout_fix_panes(w, NULL);
+ }
+ 
++/*
++ * Fit a selected tiled pane without changing split topology. At a boundary
++ * along the requested axis, borrow slack before growing the entire window.
++ * At a perpendicular boundary every tiled child must change by the same
++ * amount. The dry pass proves both axes feasible before either mutates.
++ */
++static int
++layout_fit_axis(struct window *w, struct layout_cell *lc, enum layout_type type,
++    int change, int apply)
++{
++	struct layout_cell	*parent, *sibling;
++	int			 child_change, dim, slack, remain;
++
++	for (; lc != NULL && change != 0; lc = parent, change = remain) {
++		parent = lc->parent;
++		dim = type == LAYOUT_LEFTRIGHT ? lc->g.sx : lc->g.sy;
++		if (dim + change < PANE_MINIMUM || dim + change > WINDOW_MAXIMUM)
++			return (-1);
++		if (!apply && change < 0 &&
++		    -change > (int)layout_resize_check(w, lc, type))
++			return (-1);
++		remain = change;
++		if (parent != NULL) {
++			TAILQ_FOREACH(sibling, &parent->cells, entry) {
++				if (sibling == lc ||
++				    (!layout_cell_is_tiled(sibling) &&
++				    !layout_cell_has_tiled_child(sibling)))
++					continue;
++				if (parent->type != type) {
++					if (!apply && change < 0 &&
++					    -change > (int)layout_resize_check(w,
++					    sibling, type))
++						return (-1);
++					child_change = change;
++				} else if (remain > 0) {
++					slack = layout_resize_check(w, sibling, type);
++					child_change = -(remain < slack ? remain : slack);
++					remain += child_change;
++				} else {
++					child_change = -remain;
++					remain = 0;
++				}
++				if (apply && child_change != 0)
++					layout_resize_adjust(w, sibling, type, child_change);
++			}
++		}
++		if (apply) {
++			if (type == LAYOUT_LEFTRIGHT)
++				lc->g.sx += change;
++			else
++				lc->g.sy += change;
++		}
++	}
++	return (0);
++}
++
++int
++layout_fit_pane(struct window_pane *wp, u_int cols, u_int rows, u_int *sx,
++    u_int *sy)
++{
++	struct window		*w = wp->window, plan = *w;
++	struct layout_cell	*lc = wp->layout_cell;
++	struct layout_cell	*root;
++	u_int			 padx, pady, border;
++	int			 dx, dy;
++
++	if (cols < PANE_MINIMUM || rows < PANE_MINIMUM ||
++	    cols > PANE_MAXIMUM || rows > PANE_MAXIMUM)
++		return (-1);
++
++	if (w->flags & WINDOW_ZOOMED) {
++		lc = wp->saved_layout_cell;
++		plan.layout_root = w->saved_layout_root;
++	}
++	root = plan.layout_root;
++	if (lc == NULL || root == NULL)
++		return (-1);
++	padx = pady = 0;
++	if (window_pane_scrollbar_reserve(wp))
++		padx = wp->scrollbar_style.width + wp->scrollbar_style.pad;
++	if (lc->flags & LAYOUT_CELL_FLOATING) {
++		border = window_pane_get_pane_lines(wp) == PANE_LINES_NONE ? 0 : 2;
++		*sx = cols + padx + border;
++		*sy = rows + border;
++		if (*sx > WINDOW_MAXIMUM || *sy > WINDOW_MAXIMUM)
++			return (-1);
++		if (*sx < w->sx)
++			*sx = w->sx;
++		if (*sy < w->sy)
++			*sy = w->sy;
++		window_unzoom(w, 1);
++		lc->g.sx = cols + padx;
++		lc->g.sy = rows;
++		return (0);
++	}
++	pady = layout_add_horizontal_border(root, lc, window_pane_get_pane_status(wp));
++	dx = (int)(cols + padx) - (int)lc->g.sx;
++	dy = (int)(rows + pady) - (int)lc->g.sy;
++	if (layout_fit_axis(&plan, lc, LAYOUT_LEFTRIGHT, dx, 0) != 0 ||
++	    layout_fit_axis(&plan, lc, LAYOUT_TOPBOTTOM, dy, 0) != 0)
++		return (-1);
++
++	window_unzoom(w, 1);
++	layout_fit_axis(w, lc, LAYOUT_LEFTRIGHT, dx, 1);
++	layout_fit_axis(w, lc, LAYOUT_TOPBOTTOM, dy, 1);
++	*sx = root->g.sx;
++	*sy = root->g.sy;
++	return (0);
++}
++
+ /* Resize a pane to an absolute size. */
+ void
+ layout_resize_pane_to(struct window_pane *wp, enum layout_type type,
+diff --git a/options-table.c b/options-table.c
+index c7b1671..e0a5841 100644
+--- a/options-table.c
++++ b/options-table.c
+@@ -948,6 +948,15 @@ const struct options_table_entry options_table[] = {
+ 		  "Applications inside panes can use the mouse even when 'off'."
+ 	},
+ 
++	{ .name = "mouse-capture",
++	  .type = OPTIONS_TABLE_FLAG,
++	  .scope = OPTIONS_TABLE_SESSION,
++	  .default_num = 0,
++	  .text = "Send mouse input to the pane where the button was pressed "
++		  "until release. A press selects its pane. Mouse bindings are "
++		  "bypassed."
++	},
++
+ 	{ .name = "prefix",
+ 	  .type = OPTIONS_TABLE_KEY,
+ 	  .scope = OPTIONS_TABLE_SESSION,
+diff --git a/pane-client.c b/pane-client.c
+new file mode 100644
+index 0000000..099abd4
+--- /dev/null
++++ b/pane-client.c
+@@ -0,0 +1,498 @@
++#include <sys/types.h>
++#include <sys/stat.h>
++
++#include <errno.h>
++#include <inttypes.h>
++#include <stdlib.h>
++#include <string.h>
++#include <unistd.h>
++
++#include "tmux.h"
++
++static enum cmd_retval	cmd_attach_pane_exec(struct cmd *, struct cmdq_item *);
++
++const struct cmd_entry cmd_attach_pane_entry = {
++	.name = "attach-pane",
++	.args = { "e:s:t:T", 0, 0, NULL },
++	.usage = "-t $session:@window.%pane -s spawn-serial -e server-identity [-T]",
++	.flags = CMD_PANE_CONTROL,
++	.exec = cmd_attach_pane_exec
++};
++
++struct winlink *
++pane_client_winlink(struct client *c, struct window_pane *wp)
++{
++	struct pane_client	*pc = c->pane_client;
++
++	if (wp == NULL || c->session == NULL || c->session->id != pc->session)
++		return (NULL);
++	return (winlink_find_by_window(&c->session->windows, wp->window));
++}
++
++struct window_pane *
++pane_client_pane(struct client *c)
++{
++	struct pane_client	*pc = c->pane_client;
++	struct window_pane	*wp;
++
++	if (pc == NULL || (c->flags & CLIENT_NODETACHFLAGS))
++		return (NULL);
++	wp = window_pane_find_by_id(pc->pane);
++	if (wp == NULL || wp->window->id != pc->window ||
++	    wp->spawn_serial != pc->spawn_serial || window_pane_exited(wp) ||
++	    pane_client_winlink(c, wp) == NULL)
++		return (NULL);
++	return (wp);
++}
++
++void
++pane_client_end(struct client *c)
++{
++	c->flags |= CLIENT_EXIT;
++	c->flags &= ~CLIENT_FOCUSED;
++	if (c->out_fd != -1) {
++		close(c->out_fd);
++		c->out_fd = -1;
++	}
++	evbuffer_drain(c->tty.out, EVBUFFER_LENGTH(c->tty.out));
++}
++
++int
++pane_client_control(struct client *c, const char *record)
++{
++	size_t	len = strlen(record);
++	ssize_t	n;
++
++	do {
++		n = write(c->out_fd, record, len);
++	} while (n == -1 && errno == EINTR);
++	if (n == (ssize_t)len)
++		return (0);
++	pane_client_end(c);
++	return (-1);
++}
++
++static enum cmd_retval
++cmd_attach_pane_exec(struct cmd *self, struct cmdq_item *item)
++{
++	struct args		*args = cmd_get_args(self);
++	struct client		*c = cmdq_get_client(item);
++	struct pane_client	*pc;
++	struct cmd_find_state	 target;
++	struct window_pane	*wp;
++	const char		*t = args_get(args, 't'), *serial, *epoch;
++	struct stat		 sb;
++	struct options_entry	*o;
++	char			*exact, *lifetime, *cause;
++	int			 match;
++
++	/*
++	 * A dedicated, unattached terminal client lends its stdout pipe to
++	 * the server. Screen output remains on the separate terminal fd.
++	 */
++	if (c == NULL || c->session != NULL || c->pane_client != NULL ||
++	    (c->flags & (CLIENT_CONTROL|CLIENT_READONLY)) ||
++	    (~c->flags & CLIENT_PANE_CONTROL) || c->out_fd == -1 ||
++	    fstat(c->out_fd, &sb) == -1 || !S_ISFIFO(sb.st_mode)) {
++		cmdq_error(item, "pane-client/1 requires a terminal and control pipe");
++		return (CMD_RETURN_ERROR);
++	}
++	if (t == NULL ||
++	    cmd_find_target(&target, item, t, CMD_FIND_PANE, CMD_FIND_QUIET) != 0)
++		goto changed;
++	wp = target.wp;
++	xasprintf(&exact, "$%u:@%u.%%%u", target.s->id, target.w->id, wp->id);
++	match = strcmp(t, exact) == 0;
++	free(exact);
++	if (!match || window_pane_exited(wp) || wp->spawn_serial == 0)
++		goto changed;
++
++	serial = args_get(args, 's');
++	xasprintf(&exact, "%" PRIu64, wp->spawn_serial);
++	match = serial != NULL && strcmp(serial, exact) == 0;
++	free(exact);
++
++	o = options_get_only(global_options, "@skid_server_epoch");
++	epoch = args_get(args, 'e');
++	if (!match || epoch == NULL)
++		goto changed;
++	xasprintf(&lifetime, "%ld|%lld|%s", (long)getpid(),
++	    (long long)start_time.tv_sec, o == NULL ? "" :
++	    options_get_string(global_options, "@skid_server_epoch"));
++	match = strcmp(epoch, lifetime) == 0;
++	free(lifetime);
++	if (!match)
++		goto changed;
++
++	if (server_client_open(c, &cause) != 0) {
++		cmdq_error(item, "open terminal failed: %s", cause);
++		free(cause);
++		return (CMD_RETURN_ERROR);
++	}
++	if (pane_client_resize(c, wp) != 0) {
++		cmdq_error(item, "pane size cannot fit");
++		return (CMD_RETURN_ERROR);
++	}
++
++	pc = c->pane_client = xcalloc(1, sizeof *pc);
++	pc->pane = wp->id;
++	pc->window = target.w->id;
++	pc->session = target.s->id;
++	pc->spawn_serial = wp->spawn_serial;
++	pc->touch = args_has(args, 'T');
++	setblocking(c->out_fd, 0);
++	if (pane_client_control(c, "{\"kind\":\"Ready\"}\n") != 0)
++		return (CMD_RETURN_ERROR);
++
++	server_client_set_session(c, target.s);
++	proc_send(c->peer, MSG_READY, -1, NULL, 0);
++	c->flags |= CLIENT_ATTACHED;
++	return (CMD_RETURN_NORMAL);
++
++changed:
++	cmdq_error(item, "pane binding changed");
++	return (CMD_RETURN_ERROR);
++}
++
++/* Layout planning happens before either dimension is changed. */
++int
++pane_client_resize(struct client *c, struct window_pane *wp)
++{
++	struct window	*w = wp->window;
++	u_int		 sx, sy;
++
++	if (layout_fit_pane(wp, c->tty.sx, c->tty.sy, &sx, &sy) != 0)
++		return (-1);
++	resize_window(w, sx, sy, -1, -1);
++	return (0);
++}
++
++void
++pane_client_redraw(struct client *c, struct window_pane *wp)
++{
++	struct tty		*tty = &c->tty;
++	struct screen		*s = wp->screen;
++	struct grid_cell	 defaults;
++	struct tty_style_ctx	 style = {
++		.defaults = &defaults,
++		.palette = &wp->palette,
++		.hyperlinks = s->hyperlinks
++	};
++	u_int			 y, sx, sy;
++	int			 redraw, mode;
++
++	if (c->flags & CLIENT_SUSPENDED)
++		return;
++	redraw = wp->flags & PANE_REDRAW;
++	redraw |= !!(c->flags & CLIENT_REDRAWWINDOW);
++	if (redraw && (EVBUFFER_LENGTH(tty->out) || (tty->flags & TTY_BLOCK)))
++		c->flags |= CLIENT_REDRAWWINDOW;
++	else if (redraw) {
++		sx = screen_size_x(s);
++		sy = screen_size_y(s);
++		if (sx < tty->sx || sy < tty->sy) {
++			tty_reset(tty);
++			tty_putcode(tty, TTYC_CLEAR);
++			tty_invalidate(tty);
++		}
++		tty_default_colours(&defaults, wp, &style.dim);
++		tty_sync_start(tty);
++		for (y = 0; y < sy && y < tty->sy; y++)
++			tty_draw_line(tty, s, 0, y, sx < tty->sx ? sx :
++			    tty->sx, 0, y, &style);
++#ifdef ENABLE_SIXEL
++		tty_draw_images(c, wp);
++#endif
++		c->redraw = EVBUFFER_LENGTH(tty->out);
++		c->flags &= ~CLIENT_ALLREDRAWFLAGS;
++	}
++
++	mode = s->mode;
++	if (!(mode & MODE_SYNC)) {
++		tty_region_off(tty);
++		tty_margin_off(tty);
++		if (s->cx < tty->sx && s->cy < tty->sy)
++			tty_cursor(tty, s->cx, s->cy);
++		else
++			mode &= ~MODE_CURSOR;
++	}
++	if (!(s->mode & ALL_MOUSE_MODES)) {
++		c->pane_client->suppressed |= c->pane_client->pressed;
++		c->pane_client->pressed = 0;
++		if (!c->pane_client->touch)
++			mode |= MODE_MOUSE_BUTTON;
++	}
++	tty_update_mode(tty, mode, s);
++	tty_reset(tty);
++	tty_sync_end(tty);
++}
++
++/* Returns the real destination for a link displayed under the pointer. */
++static char *
++pane_client_link(struct window_pane *wp, struct mouse_event *m)
++{
++	struct screen		*s = wp->screen;
++	struct grid		*gd = s->grid;
++	struct grid_cell	 gc;
++	const char		*separators = " \t<>\"";
++	char			*url;
++	u_int			 x, y, start, end, sy;
++
++	if (cmd_mouse_at(wp, m, &x, &y, 0) != 0)
++		return (NULL);
++	if (TAILQ_EMPTY(&wp->modes)) {
++		sy = screen_hsize(s) + y;
++		url = format_grid_hyperlink(gd, x, sy, s);
++		if (url == NULL) {
++			for (start = x; start != 0; start--) {
++				grid_get_cell(gd, start - 1, sy, &gc);
++				if (gc.data.size == 1 &&
++				    strchr(separators, gc.data.data[0]) != NULL)
++					break;
++			}
++			for (end = x; end < screen_size_x(s); end++) {
++				grid_get_cell(gd, end, sy, &gc);
++				if (gc.data.size == 1 &&
++				    strchr(separators, gc.data.data[0]) != NULL)
++					break;
++			}
++			url = grid_view_string_cells(gd, start, y, end - start);
++		}
++	} else if (window_pane_mode(wp) != WINDOW_PANE_NO_MODE) {
++		url = window_copy_get_hyperlink(wp, x, y);
++		if (url == NULL)
++			url = window_copy_get_word(wp, x, y);
++	} else
++		return (NULL);
++
++	if (url != NULL && strlen(url) <= 4096 &&
++	    (strncasecmp(url, "https://", 8) == 0 ||
++	    strncasecmp(url, "http://", 7) == 0) &&
++	    strcspn(url, "\r\n\t\033") == strlen(url))
++		return (url);
++	free(url);
++	return (NULL);
++}
++
++static void
++pane_client_open_link(struct client *c, const char *url)
++{
++	char		*record, *p;
++	const u_char	*s;
++
++	record = xmalloc(strlen(url) * 2 + 96);
++	p = stpcpy(record, "{\"kind\":\"OpenLink\",\"url\":\"");
++	for (s = (const u_char *)url; *s != '\0'; s++) {
++		if (*s < 32 || *s == 127) {
++			free(record);
++			return;
++		}
++		if (*s == '"' || *s == '\\')
++			*p++ = '\\';
++		*p++ = *s;
++	}
++	strcpy(p, "\"}\n");
++	pane_client_control(c, record);
++	free(record);
++}
++
++/* A button bit retains the original SGR button value without modifiers. */
++static u_int
++pane_client_button(u_int button)
++{
++	return ((button & 3) | ((button & 0xc0) >> 4));
++}
++
++void
++pane_client_release(struct client *c, struct window_pane *wp)
++{
++	struct pane_client	*pc = c->pane_client;
++	struct mouse_event	 m = {
++		.pane_local = 1,
++		.sgr_type = 'm',
++		.wp = wp->id
++	};
++	u_int			 button;
++
++	for (button = 0; button < nitems(pc->pointer); button++) {
++		if (!(pc->pressed & (1U << button)))
++			continue;
++		m.x = pc->pointer[button].x;
++		m.y = pc->pointer[button].y;
++		if (m.x >= wp->sx)
++			m.x = wp->sx - 1;
++		if (m.y >= wp->sy)
++			m.y = wp->sy - 1;
++		m.sgr_b = (button & 3) | ((button & 12) << 4) |
++		    pc->pointer[button].modifiers;
++		m.b = (m.sgr_b & ~3U) | 3U;
++		input_key_pane(wp, KEYC_MOUSE, &m);
++	}
++	pc->suppressed |= pc->pressed;
++	pc->pressed = 0;
++	free(pc->link);
++	pc->link = NULL;
++}
++
++void
++pane_client_key(struct client *c, struct cmdq_item *item,
++    struct key_event *event, int paste)
++{
++	struct pane_client		*pc = c->pane_client;
++	struct window_pane		*wp = pane_client_pane(c);
++	struct mouse_event		*m = &event->m;
++	struct window_mode_entry	*wme;
++	struct key_table		*table;
++	struct key_binding		*bind;
++	struct args			*copy_args;
++	struct cmd_find_state		 target;
++	key_code			 key = event->key, key0;
++	char				*link;
++	u_int				 button, bit, index;
++	int				 press, release, inside;
++
++	if (wp == NULL) {
++		pane_client_end(c);
++		return;
++	}
++	wme = TAILQ_FIRST(&wp->modes);
++	if (key == KEYC_FOCUS_OUT) {
++		pane_client_release(c, wp);
++		return;
++	}
++	if (key == KEYC_FOCUS_IN)
++		return;
++	if (wp->flags & PANE_INPUTOFF)
++		return;
++	if (paste || KEYC_IS_PASTE(key)) {
++		if (event->buf != NULL && wme == NULL &&
++		    (!KEYC_IS_PASTE(key) || (wp->screen->mode & MODE_BRACKETPASTE)))
++			bufferevent_write(wp->event, event->buf, event->len);
++		return;
++	}
++
++
++	if (key == KEYC_MOUSE) {
++		m->pane_local = 1;
++		m->valid = 1;
++		m->wp = wp->id;
++		m->s = c->session->id;
++		m->w = wp->window->id;
++		release = !MOUSE_DRAG(m->b) && MOUSE_RELEASE(m->b);
++		press = !release && !MOUSE_DRAG(m->b) &&
++		    (m->b & 0xc0) != 0x40;
++		button = release && m->sgr_type == ' ' ? m->lb :
++		    m->sgr_type == ' ' ? m->b : m->sgr_b;
++		index = pane_client_button(button);
++		bit = 1U << index;
++		inside = m->x < wp->sx && m->y < wp->sy &&
++		    m->x < c->tty.sx && m->y < c->tty.sy;
++		if (press)
++			pc->suppressed &= ~bit;
++		if (release && (pc->suppressed & bit)) {
++			pc->suppressed &= ~bit;
++			return;
++		}
++		if (wme == NULL && (wp->screen->mode & ALL_MOUSE_MODES)) {
++			if ((release ||
++			    (MOUSE_DRAG(m->b) && !MOUSE_RELEASE(button))) &&
++			    !(pc->pressed & bit))
++				return;
++			if (!inside) {
++				if (!release)
++					return;
++				m->x = pc->pointer[index].x;
++				m->y = pc->pointer[index].y;
++				if (m->x >= wp->sx)
++					m->x = wp->sx - 1;
++				if (m->y >= wp->sy)
++					m->y = wp->sy - 1;
++			}
++			if (press)
++				pc->pressed |= bit;
++			if (pc->pressed & bit) {
++				pc->pointer[index].x = m->x;
++				pc->pointer[index].y = m->y;
++				pc->pointer[index].modifiers =
++				    button & MOUSE_MASK_MODIFIERS;
++			}
++			if (release)
++				pc->pressed &= ~bit;
++			input_key_pane(wp, key, m);
++			return;
++		}
++		if (pc->touch)
++			return;
++		if (press || MOUSE_DRAG(m->b)) {
++			free(pc->link);
++			pc->link = NULL;
++		}
++		if (MOUSE_BUTTONS(button) == MOUSE_BUTTON_1) {
++			if (press && (button & MOUSE_MASK_MODIFIERS) == MOUSE_MASK_CTRL) {
++				if (inside)
++					pc->link = pane_client_link(wp, m);
++				return;
++			}
++			if (release && pc->link != NULL) {
++				link = inside ? pane_client_link(wp, m) : NULL;
++				if (link != NULL && strcmp(link, pc->link) == 0)
++					pane_client_open_link(c, link);
++				free(link);
++				free(pc->link);
++				pc->link = NULL;
++				return;
++			}
++		}
++		if (!inside) {
++			if (!release || c->tty.mouse_drag_flag == 0)
++				return;
++			m->x = m->lx;
++			m->y = m->ly;
++		}
++	}
++	if (key == KEYC_MOUSE || key == KEYC_DOUBLECLICK) {
++		key = server_client_check_mouse(c, event);
++		if (key == KEYC_UNKNOWN)
++			return;
++		m->valid = 1;
++		m->key = event->key = key;
++		if (key == KEYC_DRAGGING) {
++			c->tty.mouse_drag_update(c, m);
++			return;
++		}
++		key0 = key & (KEYC_MASK_KEY|KEYC_MASK_MODIFIERS);
++		if (wme == NULL &&
++		    (key0 == KEYC_WHEELUP_PANE || key0 == KEYC_MOUSEDRAG1_PANE)) {
++			copy_args = args_create();
++			if (key0 == KEYC_WHEELUP_PANE)
++				args_set(copy_args, 'e', NULL, 0);
++			window_pane_set_mode(wp, wp, &window_copy_mode, item,
++			    NULL, copy_args);
++			args_free(copy_args);
++			wme = TAILQ_FIRST(&wp->modes);
++			window_copy_set_line_numbers(wp, 0);
++			if (key0 == KEYC_MOUSEDRAG1_PANE) {
++				window_copy_start_drag(c, m);
++				return;
++			}
++		}
++	}
++	if (wme != NULL && wme->mode->key_table != NULL) {
++		table = key_bindings_get_table(wme->mode->key_table(wme), 1);
++		bind = key_bindings_get(table,
++		    key & (KEYC_MASK_KEY|KEYC_MASK_MODIFIERS));
++		if (bind == NULL)
++			bind = key_bindings_get(table, KEYC_ANY);
++		if (bind != NULL) {
++			cmd_find_from_winlink_pane(&target,
++			    pane_client_winlink(c, wp), wp, 0);
++			key_bindings_dispatch(bind, item, c, event, &target);
++			return;
++		}
++	}
++	if (wme != NULL)
++		window_pane_key(wp, c, c->session, pane_client_winlink(c, wp),
++		    key, m);
++	else if (!KEYC_IS_MOUSE(key))
++		input_key_pane(wp, key, NULL);
++}
+diff --git a/resize.c b/resize.c
+index 6756252..a013d4c 100644
+--- a/resize.c
++++ b/resize.c
+@@ -88,7 +88,7 @@ ignore_client_size(struct client *c)
+ {
+ 	struct client	*loop;
+ 
+-	if (c->session == NULL)
++	if (c->session == NULL || c->pane_client != NULL)
+ 		return (1);
+ 	if (c->flags & CLIENT_NOSIZEFLAGS)
+ 		return (1);
+@@ -358,9 +358,17 @@ recalculate_size_skip_client(struct client *loop, __unused int type,
+ void
+ recalculate_size(struct window *w, int now)
+ {
++	struct client	*c;
+ 	u_int	sx, sy, xpixel = 0, ypixel = 0;
+ 	int	type, current, changed;
+ 
++	TAILQ_FOREACH(c, &clients, entry) {
++		if (c->pane_client != NULL &&
++		    c->pane_client->window == w->id &&
++		    pane_client_pane(c) != NULL)
++			return;
++	}
++
+ 	/*
+ 	 * Do not attempt to resize windows which have no pane, they must be on
+ 	 * the way to destruction.
+diff --git a/screen-write.c b/screen-write.c
+index d7bc6b2..5900c7a 100644
+--- a/screen-write.c
++++ b/screen-write.c
+@@ -136,6 +136,23 @@ screen_write_set_client_cb(struct tty_ctx *ttyctx, struct client *c)
+ {
+ 	struct window_pane	*wp = ttyctx->arg;
+ 
++	if (c->pane_client != NULL) {
++		if (pane_client_pane(c) != wp || ttyctx->s != wp->screen)
++			return (0);
++		if (ttyctx->flags & TTY_CTX_SELECTION)
++			return (1);
++		if (wp->flags & (PANE_REDRAW|PANE_DROP))
++			return (0);
++		ttyctx->wox = ttyctx->woy = ttyctx->xoff = ttyctx->yoff = 0;
++		ttyctx->rxoff = ttyctx->ryoff = 0;
++		ttyctx->wsx = c->tty.sx;
++		ttyctx->wsy = c->tty.sy;
++		ttyctx->flags &= ~(TTY_CTX_WINDOW_BIGGER|TTY_CTX_PANE_OBSCURED);
++		if (ttyctx->sx > c->tty.sx || ttyctx->sy > c->tty.sy)
++			ttyctx->flags |= TTY_CTX_WINDOW_BIGGER;
++		return (1);
++	}
++
+ 	if (ttyctx->flags & TTY_CTX_INVISIBLE_PANES) {
+ 		if (session_has(c->session, wp->window))
+ 			return (1);
+@@ -148,7 +165,7 @@ screen_write_set_client_cb(struct tty_ctx *ttyctx, struct client *c)
+ 		return (0);
+ 
+ 	if (wp->flags & (PANE_REDRAW|PANE_DROP))
+-		return (-1);
++		return (0);
+ 	if (c->flags & CLIENT_REDRAWWINDOW) {
+ 		/*
+ 		 * Redraw is already deferred to redraw the window - redraw this
+@@ -157,7 +174,7 @@ screen_write_set_client_cb(struct tty_ctx *ttyctx, struct client *c)
+ 		log_debug("%s: adding %%%u to deferred redraw", __func__,
+ 		    wp->id);
+ 		wp->flags |= (PANE_REDRAW|PANE_REDRAWSCROLLBAR);
+-		return (-1);
++		return (0);
+ 	}
+ 
+ 	if (tty_window_offset(&c->tty, &ttyctx->wox, &ttyctx->woy, &ttyctx->wsx,
+@@ -427,6 +444,8 @@ screen_write_reset(struct screen_write_ctx *ctx)
+ 	screen_reset_tabs(s);
+ 	screen_write_scrollregion(ctx, 0, screen_size_y(s) - 1);
+ 
++	if (ctx->wp != NULL && (s->mode & ALL_MOUSE_MODES))
++		server_client_mouse_mode_changed(ctx->wp);
+ 	s->mode = MODE_CURSOR|MODE_WRAP;
+ 
+ 	if (options_get_number(global_options, "extended-keys") == 2)
+@@ -3055,6 +3074,7 @@ screen_write_setselection(struct screen_write_ctx *ctx, const char *clip,
+ 	struct tty_ctx	ttyctx;
+ 
+ 	screen_write_initctx(ctx, &ttyctx, 0, 0);
++	ttyctx.flags |= TTY_CTX_SELECTION;
+ 	ttyctx.sel.clip = clip;
+ 	ttyctx.sel.data = str;
+ 	ttyctx.sel.size = len;
+diff --git a/server-client.c b/server-client.c
+index 9508809..dbc9992 100644
+--- a/server-client.c
++++ b/server-client.c
+@@ -33,7 +33,6 @@ static void	server_client_free(int, short, void *);
+ static void	server_client_check_pane_resize(struct window_pane *);
+ static void	server_client_check_pane_buffer(struct window_pane *);
+ static void	server_client_check_window_resize(struct window *);
+-static key_code	server_client_check_mouse(struct client *, struct key_event *);
+ static void	server_client_repeat_timer(int, short, void *);
+ static void	server_client_click_timer(int, short, void *);
+ static void	server_client_check_exit(struct client *, int);
+@@ -46,6 +45,7 @@ static void	server_client_set_progress_bar(struct client *);
+ static void	server_client_reset_state(struct client *);
+ static void	server_client_update_latest(struct client *);
+ static int	server_client_handle_dead_key(struct window_pane *, key_code);
++static void	server_client_capture_mouse(struct client *, struct mouse_event *);
+ static void	server_client_dispatch(struct imsg *, void *);
+ static int	server_client_dispatch_command(struct client *, struct imsg *);
+ static int	server_client_dispatch_identify(struct client *, struct imsg *);
+@@ -379,7 +379,8 @@ server_client_attached_lost(struct client *c)
+ 		found = NULL;
+ 		TAILQ_FOREACH(loop, &clients, entry) {
+ 			s = loop->session;
+-			if (loop == c || s == NULL || s->curw->window != w)
++			if (loop == c || loop->pane_client != NULL ||
++			    s == NULL || s->curw->window != w)
+ 				continue;
+ 			if (found == NULL || timercmp(&loop->activity_time,
+ 			    &found->activity_time, >))
+@@ -451,6 +452,22 @@ void
+ server_client_set_session(struct client *c, struct session *s)
+ {
+ 	struct session	*old = c->session;
++	struct window_pane *wp;
++
++	if (c->pane_client != NULL) {
++		wp = window_pane_find_by_id(c->pane_client->pane);
++		if (s != NULL && s->id != c->pane_client->session) {
++			pane_client_end(c);
++			return;
++		}
++		c->session = s;
++		recalculate_sizes();
++		window_pane_update_focus(wp);
++		server_update_socket();
++		if (s != NULL)
++			server_redraw_client(c);
++		return;
++	}
+ 
+ 	if (s != NULL && c->session != NULL && c->session != s)
+ 		c->last_session = c->session;
+@@ -518,6 +535,10 @@ server_client_lost(struct client *c)
+ 		tty_free(&c->tty);
+ 	free(c->ttyname);
+ 	free(c->clipboard_panes);
++	if (c->pane_client != NULL) {
++		window_pane_update_focus(
++		    window_pane_find_by_id(c->pane_client->pane));
++	}
+ 
+ 	free(c->term_name);
+ 	free(c->term_type);
+@@ -591,6 +612,10 @@ server_client_free(__unused int fd, __unused short events, void *arg)
+ 	if (c->references == 0) {
+ 		free((void *)c->name);
+ 		free((void *)c->user);
++		if (c->pane_client != NULL) {
++			free(c->pane_client->link);
++			free(c->pane_client);
++		}
+ 		free(c);
+ 	}
+ }
+@@ -854,14 +879,14 @@ server_client_check_mouse_in_pane(struct window_pane *wp, int px, int py,
+ }
+ 
+ /* Check for mouse keys. */
+-static key_code
++key_code
+ server_client_check_mouse(struct client *c, struct key_event *event)
+ {
+ 	struct mouse_event		*m = &event->m;
+ 	struct session			*s = c->session, *fs;
+ 	struct window			*w = s->curw->window;
+ 	struct winlink			*fwl;
+-	struct window_pane		*wp, *fwp, *lwp = NULL;
++	struct window_pane		*wp = NULL, *fwp, *lwp = NULL;
+ 	u_int				 x, y, sx, sy, px, py, n, sl_mpos = 0;
+ 	u_int				 b, bn;
+ 	int				 ignore = 0;
+@@ -963,6 +988,23 @@ have_event:
+ 	m->wp = -1;
+ 	m->ignore = ignore;
+ 
++	if (c->pane_client != NULL) {
++		wp = pane_client_pane(c);
++		if (wp == NULL || x >= wp->sx || y >= wp->sy)
++			return (KEYC_UNKNOWN);
++		m->wp = wp->id;
++		m->w = wp->window->id;
++		m->pane_local = 1;
++		m->statusat = -1;
++		m->statuslines = 0;
++		m->ox = m->oy = 0;
++		px = x;
++		py = y;
++		lwp = wp;
++		loc = KEYC_MOUSE_LOCATION_PANE;
++		goto hit;
++	}
++
+ 	/* Is this on the status line? */
+ 	m->statusat = status_at_line(c);
+ 	m->statuslines = status_line_size(c);
+@@ -1125,6 +1167,7 @@ have_event:
+ 	} else
+ 		server_client_update_scrollbar_hover(c, type, -1, -1);
+ 
++hit:
+ 	/* Reset click type or add a click timer if needed. */
+ 	if (type == KEYC_TYPE_MOUSEDOWN ||
+ 	    type == KEYC_TYPE_SECONDCLICK ||
+@@ -1182,7 +1225,7 @@ have_event:
+ 	/* Convert to a key binding. */
+ 	if (type == KEYC_TYPE_MOUSEMOVE && loc == KEYC_MOUSE_LOCATION_PANE) {
+ 		key = KEYC_MOUSEMOVE_PANE;
+-		if (wp != NULL &&
++		if (c->pane_client == NULL && wp != NULL &&
+ 		    wp != w->active &&
+ 		    options_get_number(s->options, "focus-follows-mouse")) {
+ 			window_redraw_active_switch(w, wp);
+@@ -1459,6 +1502,13 @@ server_client_key_callback(struct cmdq_item *item, void *data)
+ 	/* Check the client is good to accept input. */
+ 	if (s == NULL || (c->flags & CLIENT_UNATTACHEDFLAGS))
+ 		goto out;
++	if (c->pane_client != NULL) {
++		gettimeofday(&c->activity_time, NULL);
++		pane_client_key(c, item, event,
++		    server_client_is_bracket_paste(c, key));
++		s = NULL; /* A pane visit must not update workspace latest-client. */
++		goto out;
++	}
+ 	wl = s->curw;
+ 
+ 	/* Update the activity timer. */
+@@ -1468,6 +1518,14 @@ server_client_key_callback(struct cmdq_item *item, void *data)
+ 		fatal("gettimeofday failed");
+ 	session_update_activity(s, &c->activity_time);
+ 
++	if (options_get_number(s->options, "mouse-capture") &&
++	    (~c->flags & CLIENT_READONLY)) {
++		if (key == KEYC_MOUSE) {
++			server_client_capture_mouse(c, m);
++			goto out;
++		}
++	}
++
+ 	/* Check for mouse keys. */
+ 	m->valid = 0;
+ 	if (key == KEYC_MOUSE || key == KEYC_DOUBLECLICK) {
+@@ -1750,6 +1808,160 @@ server_client_handle_menu_key(struct client *c, struct key_event *event)
+ 	return (1);
+ }
+ 
++/*
++ * A compositor's pane boundary is also an input boundary. Resolve the hit
++ * against the visible window once, then retain the pane-local coordinates.
++ */
++static void
++server_client_capture_send(struct client *c, struct window_pane *wp,
++    struct mouse_event *m, u_int x, u_int y)
++{
++	struct winlink *wl = c->session->curw;
++
++	m->valid = 1;
++	m->s = c->session->id;
++	m->w = wl->window->id;
++	m->wp = wp->id;
++	m->pane_local = 1;
++	m->x = x;
++	m->y = y;
++	/*
++	 * An outside release still belongs to the starting pane, but must
++	 * remain outside so its client cannot mistake it for a click.
++	 */
++	if (x == wp->sx) {
++		const char *buf;
++		size_t len;
++
++		if (input_key_get_mouse(wp->screen, m, x, y, &buf, &len))
++			bufferevent_write(wp->event, buf, len);
++	} else
++		window_pane_key(wp, c, c->session, wl, KEYC_MOUSE, m);
++}
++
++void
++server_client_capture_cancel(struct client *c)
++{
++	struct pane_mouse_press *press;
++	struct window_pane	 *wp;
++	struct mouse_event	  m;
++	u_int			  i;
++
++	for (i = 0; i < nitems(c->mouse_press); i++) {
++		press = &c->mouse_press[i];
++		if (press->serial == 0)
++			continue;
++		wp = window_pane_find_by_id(press->pane);
++		if (c->session != NULL && wp != NULL &&
++		    wp->window == c->session->curw->window &&
++		    wp->spawn_serial == press->serial && !window_pane_exited(wp) &&
++		    press->x < wp->sx && press->y < wp->sy &&
++		    (wp->screen->mode & ALL_MOUSE_MODES) != 0) {
++			memset(&m, 0, sizeof m);
++			m.b = 3;
++			m.sgr_b = (i & 3) | ((i & 4) << 5) |
++			    press->modifiers;
++			m.sgr_type = 'm';
++			server_client_capture_send(c, wp, &m, wp->sx,
++			    press->y);
++		}
++		press->serial = 0;
++	}
++}
++
++static void
++server_client_capture_mouse(struct client *c, struct mouse_event *m)
++{
++	struct window		 *w = c->session->curw->window;
++	struct window_pane	 *hit, *wp;
++	struct pane_mouse_press	 *press;
++	u_int			  x, y, ox, oy, sx, sy, button;
++	int			  up, drag, wheel, top;
++
++	tty_window_offset(&c->tty, &ox, &oy, &sx, &sy);
++	top = status_at_line(c);
++	hit = NULL;
++	x = m->x + ox;
++	y = m->y + oy;
++	if (top == 0 && m->y >= status_line_size(c))
++		y -= status_line_size(c);
++	if (m->x < sx && m->y < sy &&
++	    (top < 0 || (int)m->y < top ||
++	    m->y >= (u_int)top + status_line_size(c)))
++		hit = window_get_active_at(w, x, y);
++	if (hit != NULL && !window_pane_contains(hit, x, y))
++		hit = NULL;
++
++	up = MOUSE_RELEASE(m->b) && !MOUSE_DRAG(m->b);
++	drag = MOUSE_DRAG(m->b);
++	button = MOUSE_BUTTONS(up ?
++	    (m->sgr_type == 'm' ? m->sgr_b : m->lb) : m->b);
++	wheel = (button & 0xc0) == 0x40;
++	if (wheel || (drag && MOUSE_RELEASE(button))) {
++		if (hit != NULL)
++			server_client_capture_send(c, hit, m,
++			    x - hit->xoff, y - hit->yoff);
++		return;
++	}
++	press = &c->mouse_press[(button & 3) | ((button & 128) >> 5)];
++	if (!up && !drag) {
++		press->serial = 0;
++		if (hit == NULL)
++			return;
++		window_set_active_pane(w, hit, 1);
++		if (hit->flags & PANE_INPUTOFF || window_pane_exited(hit) ||
++		    (hit->screen->mode & ALL_MOUSE_MODES) == 0)
++			return;
++		press->pane = hit->id;
++		press->serial = hit->spawn_serial;
++		press->modifiers = m->b & MOUSE_MASK_MODIFIERS;
++		press->x = x - hit->xoff;
++		press->y = y - hit->yoff;
++		server_client_capture_send(c, hit, m, press->x, press->y);
++		return;
++	}
++	if (press->serial == 0)
++		return;
++	wp = window_pane_find_by_id(press->pane);
++	if (wp == NULL || wp->window != w || wp->spawn_serial != press->serial ||
++	    wp->flags & PANE_INPUTOFF || window_pane_exited(wp) ||
++	    (wp->screen->mode & ALL_MOUSE_MODES) == 0) {
++		press->serial = 0;
++		return;
++	}
++	if (hit == wp) {
++		press->x = x - wp->xoff;
++		press->y = y - wp->yoff;
++	}
++	if (up)
++		press->serial = 0;
++	server_client_capture_send(c, wp, m,
++	    up && hit != wp ? wp->sx : press->x, press->y);
++}
++
++/* A reporting transition ends gestures owned by the previous mode. */
++void
++server_client_mouse_mode_changed(struct window_pane *wp)
++{
++	struct client		*c;
++	struct pane_client	*pc;
++	u_int			 i;
++
++	TAILQ_FOREACH(c, &clients, entry) {
++		pc = c->pane_client;
++		if (pc != NULL && pane_client_pane(c) == wp) {
++			pc->suppressed |= pc->pressed;
++			pc->pressed = 0;
++			free(pc->link);
++			pc->link = NULL;
++		}
++		for (i = 0; i < nitems(c->mouse_press); i++) {
++			if (c->mouse_press[i].pane == wp->id)
++				c->mouse_press[i].serial = 0;
++		}
++	}
++}
++
+ /* Handle a key event. */
+ static int
+ server_client_handle_key0(struct client *c, struct key_event *event,
+@@ -1775,6 +1987,8 @@ server_client_handle_key0(struct client *c, struct key_event *event,
+ 		server_client_report_theme(c, THEME_DARK);
+ 		return (0);
+ 	}
++	if (c->pane_client != NULL)
++		goto queue;
+ 
+ 	/*
+ 	 * Key presses in overlay mode, dead panes waiting for a key, modal cancel
+@@ -1863,6 +2077,7 @@ server_client_handle_key0(struct client *c, struct key_event *event,
+ 	 * Add the key to the queue so it happens after any commands queued by
+ 	 * previous keys.
+ 	 */
++queue:
+ 	item = cmdq_get_callback(server_client_key_callback, event);
+ 	if (after != NULL) {
+ 		event->client = c;
+@@ -1918,7 +2133,19 @@ server_client_loop(void)
+ 
+ 	/* Check clients. */
+ 	TAILQ_FOREACH(c, &clients, entry) {
++		if (c->pane_client != NULL && c->session != NULL &&
++		    !(c->flags & CLIENT_EXIT)) {
++			wp = pane_client_pane(c);
++			if (wp == NULL)
++				pane_client_end(c);
++			else {
++				pane_client_redraw(c, wp);
++				continue;
++			}
++		}
+ 		server_client_check_exit(c, 0);
++		if (c->pane_client != NULL)
++			continue;
+ 		if (c->session != NULL && c->session->curw != NULL) {
+ 			server_client_check_modes(c);
+ 			server_client_check_redraw(c);
+@@ -2716,7 +2943,36 @@ server_client_dispatch(struct imsg *imsg, void *arg)
+ 
+ 		if (c->flags & CLIENT_CONTROL)
+ 			break;
++		if (c->pane_client != NULL) {
++			struct window_pane *wp = pane_client_pane(c);
++
++			if (wp != NULL) {
++				pane_client_release(c, wp);
++				tty_resize(&c->tty);
++				if (pane_client_resize(c, wp) != 0) {
++					char record[96];
++
++					xsnprintf(record, sizeof record,
++					    "{\"kind\":\"ResizeRejected\","
++					    "\"columns\":%u,\"rows\":%u}\n",
++					    c->tty.sx, c->tty.sy);
++					pane_client_control(c, record);
++					if (!c->pane_client->touch)
++						tty_set_title(&c->tty,
++						    "enlarge to fit the terminal");
++					c->pane_client->size_rejected = 1;
++				} else if (c->pane_client->size_rejected) {
++					if (!c->pane_client->touch)
++						tty_set_title(&c->tty, wp->screen->title);
++					c->pane_client->size_rejected = 0;
++				}
++				tty_repeat_requests(&c->tty, 0);
++				server_redraw_client(c);
++			}
++			break;
++		}
+ 		server_client_update_latest(c);
++		server_client_capture_cancel(c);
+ 		old_sx = c->tty.sx;
+ 		old_sy = c->tty.sy;
+ 		tty_resize(&c->tty);
+@@ -3035,9 +3291,10 @@ server_client_dispatch_identify(struct client *c, struct imsg *imsg)
+ 			tty_resize(&c->tty);
+ 			c->flags |= CLIENT_TERMINAL;
+ 		}
+-		if (c->out_fd != -1)
++		if (c->out_fd != -1 && (~c->flags & CLIENT_PANE_CONTROL)) {
+ 			close(c->out_fd);
+-		c->out_fd = -1;
++			c->out_fd = -1;
++		}
+ 	}
+ 	if (c->flags & (CLIENT_CONTROL|CLIENT_TERMINAL))
+ 		events_fire_client("client-created", c);
+diff --git a/server-fn.c b/server-fn.c
+index e9db5a8..1e09c91 100644
+--- a/server-fn.c
++++ b/server-fn.c
+@@ -121,7 +121,10 @@ server_redraw_window(struct window *w)
+ 	struct client	*c;
+ 
+ 	TAILQ_FOREACH(c, &clients, entry) {
+-		if (c->session != NULL &&
++		if (c->pane_client != NULL) {
++			if (c->pane_client->window == w->id)
++				server_redraw_client(c);
++		} else if (c->session != NULL &&
+ 		    c->session->curw != NULL &&
+ 		    c->session->curw->window == w)
+ 			server_redraw_client(c);
+diff --git a/spawn.c b/spawn.c
+index 801288a..c5a8dc7 100644
+--- a/spawn.c
++++ b/spawn.c
+@@ -28,6 +28,8 @@
+ 
+ #include "tmux.h"
+ 
++static uint64_t next_pane_spawn_serial;
++
+ /*
+  * Set up the environment and create a new window and pane or a new pane.
+  *
+@@ -404,6 +406,12 @@ spawn_pane(struct spawn_context *sc, char **cause)
+ 		new_wp->argv = cmd_copy_argv(argc, argv);
+ 	}
+ 
++	/*
++	 * Pane ids survive respawn. A visit belongs to one incarnation.
++	 * Increment before publishing the new screen or process.
++	 */
++	new_wp->spawn_serial = ++next_pane_spawn_serial;
++
+ 	/* Create an environment for this pane. */
+ 	child = environ_for_session(s, 0);
+ 	if (sc->environ != NULL)
+diff --git a/tmux.h b/tmux.h
+index b53dae8..4f4f765 100644
+--- a/tmux.h
++++ b/tmux.h
+@@ -1302,6 +1302,7 @@ struct visible_ranges {
+ 
+ /* Child window structure. */
+ struct window_pane {
++	uint64_t	 spawn_serial;
+ 	u_int		 id;
+ 	int		 references;
+ 	u_int		 active_point;
+@@ -1684,6 +1685,7 @@ RB_HEAD(sessions, session);
+ 
+ /* Mouse input. */
+ struct mouse_event {
++	int		pane_local;
+ 	int		valid;
+ 	int		ignore;
+ 
+@@ -1865,6 +1867,7 @@ struct tty_ctx {
+ #define TTY_CTX_OVERLAY_SYNC 0x10
+ #define TTY_CTX_CELL_INVALIDATE 0x20
+ #define TTY_CTX_PANE_OBSCURED 0x40
++#define TTY_CTX_SELECTION 0x80
+ 
+ 	union {
+ 		u_int			 n;
+@@ -2066,6 +2069,7 @@ struct cmd_entry {
+ #define CMD_CLIENT_CFLAG 0x8
+ #define CMD_CLIENT_TFLAG 0x10
+ #define CMD_CLIENT_CANFAIL 0x20
++#define CMD_PANE_CONTROL 0x40
+ 	int		 flags;
+ 
+ 	enum cmd_retval	 (*exec)(struct cmd *, struct cmdq_item *);
+@@ -2208,7 +2212,33 @@ typedef void (*overlay_free_cb)(struct client *, void *);
+ typedef void (*overlay_resize_cb)(struct client *, void *);
+ 
+ /* Client connection. */
++struct pane_client {
++	u_int		 pane;
++	u_int		 window;
++	u_int		 session;
++	uint64_t	 spawn_serial;
++	int		 touch;
++	int		 size_rejected;
++	u_int		 pressed;
++	u_int		 suppressed;
++	struct {
++		u_int	 x;
++		u_int	 y;
++		u_int	 modifiers;
++	} pointer[16];
++	char		*link;
++};
++
++struct pane_mouse_press {
++	uint64_t	 serial;
++	u_int		 pane;
++	u_int		 x;
++	u_int		 y;
++	u_int		 modifiers;
++};
++
+ struct client {
++	struct pane_client	*pane_client;
+ 	const char		*name;
+ 	struct tmuxpeer		*peer;
+ 	const char		*user;
+@@ -2259,6 +2289,7 @@ struct client {
+ 
+ 	struct event		 exit_timer;
+ 	u_int			 click_button;
++	struct pane_mouse_press mouse_press[8];
+ 	struct mouse_event	 click_event;
+ 
+ 	struct status_line	 status;
+@@ -2308,6 +2339,7 @@ struct client {
+ #define CLIENT_WRITE_ACK 0x4000000000ULL
+ #define CLIENT_NO_DETACH_ON_DESTROY 0x8000000000ULL
+ #define CLIENT_CONTROL_DISCARD 0x10000000000ULL
++#define CLIENT_PANE_CONTROL 0x20000000000ULL
+ #define CLIENT_ALLREDRAWFLAGS		\
+ 	(CLIENT_REDRAWWINDOW|		\
+ 	 CLIENT_REDRAWSTATUS|		\
+@@ -3320,6 +3352,19 @@ void	 server_add_accept(int);
+ void printflike(1, 2) server_add_message(const char *, ...);
+ int	 server_create_socket(uint64_t, char **);
+ 
++/* pane-client.c */
++struct window_pane *pane_client_pane(struct client *);
++struct winlink	*pane_client_winlink(struct client *, struct window_pane *);
++void		 pane_client_end(struct client *);
++int		 pane_client_control(struct client *, const char *);
++int		 pane_client_resize(struct client *, struct window_pane *);
++void		 pane_client_redraw(struct client *, struct window_pane *);
++void		 pane_client_key(struct client *, struct cmdq_item *,
++		     struct key_event *, int);
++void		 pane_client_release(struct client *, struct window_pane *);
++void		 server_client_mouse_mode_changed(struct window_pane *);
++key_code	 server_client_check_mouse(struct client *, struct key_event *);
++
+ /* server-client.c */
+ u_int	 server_client_how_many(void);
+ void	 server_client_set_overlay(struct client *, u_int, overlay_check_cb,
+@@ -3333,6 +3378,7 @@ void	 server_client_overlay_range(u_int, u_int, u_int, u_int, u_int, u_int,
+ void	 server_client_set_key_table(struct client *, const char *);
+ const char *server_client_get_key_table(struct client *);
+ int	 server_client_check_nested(struct client *);
++void	 server_client_capture_cancel(struct client *);
+ int	 server_client_handle_key(struct client *, struct key_event *);
+ int	 server_client_handle_key_after(struct client *, struct key_event *,
+ 	     struct cmdq_item *, struct cmdq_item **);
+@@ -3877,6 +3923,7 @@ int		 layout_cell_has_tiled_child(struct layout_cell *);
+ int		 layout_add_horizontal_border(struct layout_cell *,
+ 		     struct layout_cell *, int);
+ void		 layout_fix_offsets(struct window *);
++int		 layout_fit_pane(struct window_pane *, u_int, u_int, u_int *, u_int *);
+ void		 layout_fix_panes(struct window *, struct window_pane *);
+ void		 layout_resize_adjust(struct window *, struct layout_cell *,
+ 		     enum layout_type, int);
+diff --git a/tty-keys.c b/tty-keys.c
+index 7125dca..3cb4d79 100644
+--- a/tty-keys.c
++++ b/tty-keys.c
+@@ -140,6 +140,9 @@ static const struct tty_default_key_raw tty_default_raw_keys[] = {
+ 	{ "\033[H", KEYC_HOME },
+ 	{ "\033[F", KEYC_END },
+ 
++	{ "\033[1~", KEYC_HOME },
++	{ "\033[4~", KEYC_END },
++
+ 	{ "\033\033[H", KEYC_HOME|KEYC_META|KEYC_IMPLIED_META },
+ 	{ "\033\033[F", KEYC_END|KEYC_META|KEYC_IMPLIED_META },
+ 
+@@ -253,6 +256,8 @@ static const struct tty_default_key_xterm tty_default_xterm_keys[] = {
+ 	{ "\033[1;_D", KEYC_LEFT },
+ 	{ "\033[1;_H", KEYC_HOME },
+ 	{ "\033[1;_F", KEYC_END },
++	{ "\033[1;_~", KEYC_HOME },
++	{ "\033[4;_~", KEYC_END },
+ 	{ "\033[5;_~", KEYC_PPAGE },
+ 	{ "\033[6;_~", KEYC_NPAGE },
+ 	{ "\033[2;_~", KEYC_IC },
+@@ -1029,13 +1034,20 @@ complete_key:
+ 
+ 	/* Check for focus events. */
+ 	if (key == KEYC_FOCUS_OUT) {
++		server_client_capture_cancel(c);
+ 		c->flags &= ~CLIENT_FOCUSED;
+-		window_update_focus(c->session->curw->window);
++		if (c->pane_client != NULL)
++			window_pane_update_focus(pane_client_pane(c));
++		else
++			window_update_focus(c->session->curw->window);
+ 		events_fire_client("client-focus-out", c);
+ 	} else if (key == KEYC_FOCUS_IN) {
+ 		c->flags |= CLIENT_FOCUSED;
+ 		events_fire_client("client-focus-in", c);
+-		window_update_focus(c->session->curw->window);
++		if (c->pane_client != NULL)
++			window_pane_update_focus(pane_client_pane(c));
++		else
++			window_update_focus(c->session->curw->window);
+ 	}
+ 
+ 	/* Fire the key. */
+diff --git a/tty.c b/tty.c
+index c630e8c..55dfac0 100644
+--- a/tty.c
++++ b/tty.c
+@@ -1054,7 +1054,7 @@ tty_update_client_offset(struct client *c)
+ {
+ 	u_int	ox, oy, sx, sy;
+ 
+-	if (~c->flags & CLIENT_TERMINAL)
++	if ((~c->flags & CLIENT_TERMINAL) || c->pane_client != NULL)
+ 		return;
+ 
+ 	c->tty.oflag = tty_window_offset1(&c->tty, &ox, &oy, &sx, &sy);
+@@ -1549,6 +1549,17 @@ tty_set_client_cb(struct tty_ctx *ttyctx, struct client *c)
+ {
+ 	struct window_pane	*wp = ttyctx->arg;
+ 
++	if (c->pane_client != NULL) {
++		if (pane_client_pane(c) != wp)
++			return (0);
++		ttyctx->wox = ttyctx->woy = ttyctx->xoff = ttyctx->yoff = 0;
++		ttyctx->rxoff = ttyctx->ryoff = 0;
++		ttyctx->wsx = c->tty.sx;
++		ttyctx->wsy = c->tty.sy;
++		if (ttyctx->sx > c->tty.sx || ttyctx->sy > c->tty.sy)
++			ttyctx->flags |= TTY_CTX_WINDOW_BIGGER;
++		return (1);
++	}
+ 	if (c->session->curw->window != wp->window)
+ 		return (0);
+ 	if (wp->layout_cell == NULL)
+@@ -1640,6 +1651,8 @@ tty_client_ready(const struct tty_ctx *ctx, struct client *c)
+ 	 */
+ 	if (ctx->flags & TTY_CTX_INVISIBLE_PANES)
+ 		return (1);
++	if ((ctx->flags & TTY_CTX_SELECTION) && c->pane_client != NULL)
++		return (1);
+ 
+ 	if (c->flags & CLIENT_REDRAWWINDOW)
+ 		return (0);
+diff --git a/window.c b/window.c
+index 775afcb..355452b 100644
+--- a/window.c
++++ b/window.c
+@@ -719,20 +719,21 @@ window_pane_update_focus(struct window_pane *wp)
+ 	int		 focused = 0;
+ 
+ 	if (wp != NULL && (~wp->flags & PANE_EXITED)) {
+-		if (wp != wp->window->active)
+-			focused = 0;
+-		else {
+-			TAILQ_FOREACH(c, &clients, entry) {
+-				if (c->session != NULL &&
++		TAILQ_FOREACH(c, &clients, entry) {
++			if (c->session == NULL ||
++			    (c->flags & CLIENT_UNATTACHEDFLAGS) ||
++			    (~c->flags & CLIENT_FOCUSED))
++				continue;
++			if (c->pane_client != NULL)
++				focused = pane_client_pane(c) == wp;
++			else
++				focused = wp == wp->window->active &&
+ 				    c->session->attached != 0 &&
+-				    (c->flags & CLIENT_FOCUSED) &&
+ 				    c->session->curw->window == wp->window &&
+ 				    c->overlay_draw == NULL &&
+-				    wp->window->menu == NULL) {
+-					focused = 1;
+-					break;
+-				}
+-			}
++				    wp->window->menu == NULL;
++			if (focused)
++				break;
+ 		}
+ 		if (!focused && (wp->flags & PANE_FOCUSED)) {
+ 			log_debug("%s: %%%u focus out", __func__, wp->id);

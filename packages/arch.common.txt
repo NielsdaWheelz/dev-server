@@ -19,6 +19,8 @@ git-delta
 github-cli
 jq
 lazygit
+libevent
+libutf8proc
 mise
 mosh
 nodejs
@@ -36,7 +38,6 @@ smartmontools
 tailscale
 tealdeer
 thermald
-tmux
 ttf-meslo-nerd
 uv
 vlc
