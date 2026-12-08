@@ -8,7 +8,7 @@
     source {{ ('/home/' ~ devbox_user ~ '/.local/share/dev-server/lib/ai-tools.sh') | quote }}
     dev_server_result_jsonl={{ devbox_result_file.path | quote }}
     before_pending=$((dev_server_result_actions + dev_server_result_deferrals))
-    if ai_install; then :; else
+    if ai_install devbox {{ ('/dev/stdin' if (devbox_agy_account_input | default('')) else '') | quote }}; then :; else
       rc=$?
       if ((rc == 2 && dev_server_result_actions + dev_server_result_deferrals == before_pending)); then
         render_result ACTION 'AI tools' 'installation requires attention'
@@ -17,6 +17,11 @@
     fi
   args:
     executable: /bin/bash
+    stdin: >-
+      {{ lookup('ansible.builtin.file', devbox_agy_account_input, lstrip=false, rstrip=false)
+         if (devbox_agy_account_input | default('')) else '' }}
+    stdin_add_newline: false
+  no_log: "{{ (devbox_agy_account_input | default('')) | length > 0 }}"
   become: true
   become_user: "{{ devbox_user }}"
   environment:

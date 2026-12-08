@@ -1,0 +1,157 @@
+#!/usr/bin/env python3
+"""Provision the Skid Antigravity profile or approve one local workspace."""
+
+import fcntl
+import json
+import os
+from pathlib import Path
+from pwd import getpwuid
+import stat
+import sys
+import tempfile
+
+
+def subscriber(data):
+    email = data.decode("utf-8").removesuffix("\n")
+    if (len(email) > 254 or email.count("@") != 1 or not all(email.split("@"))
+            or any(c.isspace() or not c.isprintable() for c in email)):
+        raise ValueError("invalid antigravity subscriber address")
+    return email
+
+
+def read(path):
+    if path.is_symlink() or (path.exists() and not path.is_file()):
+        raise ValueError(f"expected a regular file at {path}")
+    try:
+        return path.read_bytes()
+    except FileNotFoundError:
+        return None
+
+
+def write(path, content, previous):
+    if previous == content:
+        if stat.S_IMODE(path.stat().st_mode) == 0o600:
+            return False
+        path.chmod(0o600)
+        return True
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as staged:
+        temporary = Path(staged.name)
+        try:
+            staged.write(content)
+            staged.flush()
+            os.replace(temporary, path)
+        finally:
+            temporary.unlink(missing_ok=True)
+    return True
+
+
+def json_object(pairs):
+    value = dict(pairs)
+    if len(value) != len(pairs):
+        raise ValueError("managed antigravity settings contain a duplicate key")
+    return value
+
+
+def managed_settings(previous):
+    if previous is None:
+        value = {}
+    else:
+        try:
+            value = json.loads(previous, object_pairs_hook=json_object)
+        except (UnicodeError, ValueError):
+            raise ValueError("managed antigravity settings are invalid json") from None
+    if not isinstance(value, dict):
+        raise ValueError("managed antigravity settings must be an object")
+
+    auth = value.setdefault("auth", {})
+    if not isinstance(auth, dict) or auth.setdefault("type", "oauth-personal") != "oauth-personal":
+        raise ValueError("managed antigravity auth.type conflicts with personal oauth")
+    if value.setdefault("useG1Credits", False) is not False:
+        raise ValueError("managed antigravity useG1Credits must be false")
+    if value.setdefault("enableTerminalSandbox", True) is not True:
+        raise ValueError("managed antigravity enableTerminalSandbox must be true")
+    if value.setdefault("toolPermission", "request-review") not in ("strict", "request-review"):
+        raise ValueError("managed antigravity toolPermission must require review")
+    if (value.get("modelProvider") not in (None, "", False)
+            or any(value.get(key) is not None
+                   for key in ("gcp", "customModelsConfig", "sandboxProxy", "permissions"))
+            or value.get("allowNonWorkspaceAccess") is True):
+        raise ValueError("managed antigravity settings conflict with subscriber or workspace policy")
+    trusted = value.setdefault("trustedWorkspaces", [])
+    if not isinstance(trusted, list) or any(
+        not isinstance(path, str) or not os.path.isabs(path) or os.path.normpath(path) != path
+        for path in trusted
+    ):
+        raise ValueError("managed antigravity trustedWorkspaces must contain absolute normalized paths")
+    return value
+
+
+def main():
+    home = Path.home()
+    marker = home / ".config/dev-server/skidbladnir-agy-account"
+    settings = home / ".gemini/antigravity-cli/skid-managed/settings.json"
+    match sys.argv[1:]:
+        case ["apply", target] if target in ("macbook", "arch", "desktop", "devbox"):
+            expected = "niels" if target == "devbox" else "nnandal"
+            if getpwuid(os.getuid()).pw_name != expected:
+                raise ValueError(f"agy enrollment for {target} requires the {expected} login")
+            email = subscriber(sys.stdin.buffer.read(4096))
+            directory = None
+            if target == "devbox":
+                config = Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config")
+                published = read(config / "dev-server/skidbladnir-agy-fleet-account")
+                if published is not None and subscriber(published).lower() != email.lower():
+                    raise ValueError("the hub publication account differs from the enrollment input")
+        case ["trust", path] if Path(path).is_absolute():
+            email = None
+            directory = Path(path).resolve(strict=True)
+            if not directory.is_dir():
+                raise ValueError("choose an existing workspace directory")
+        case _:
+            raise SystemExit("usage: agy-enrollment apply {macbook|arch|desktop|devbox} or trust /absolute/workspace")
+
+    marker.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    fd = os.open(marker.parent, os.O_RDONLY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        previous_marker = read(marker)
+        if email is None:
+            if previous_marker is None:
+                raise ValueError("this login is missing its antigravity enrollment")
+            subscriber(previous_marker)
+        elif previous_marker is not None and subscriber(previous_marker).lower() != email.lower():
+            raise ValueError("the existing antigravity account differs; resolve the enrollment before applying")
+
+        previous_settings = read(settings)
+        value = managed_settings(previous_settings)
+        if directory is not None and str(directory) not in value["trustedWorkspaces"]:
+            value["trustedWorkspaces"].append(str(directory))
+        if settings.parent.is_symlink():
+            raise ValueError(f"expected a local settings directory at {settings.parent}")
+        settings.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        # Preserve the bytes of a matching file. Merge only the settings this
+        # provisioning path owns and new trust granted by the operator.
+        rendered = (json.dumps(value, ensure_ascii=False, allow_nan=False, indent=2) + "\n").encode()
+        content = previous_settings
+        if previous_settings is None or json.loads(previous_settings) != value:
+            content = rendered
+        changed = write(settings, content, previous_settings)
+        if email is not None:
+            # Publish enrollment after its settings are in place.
+            content = previous_marker if previous_marker is not None else (email + "\n").encode()
+            changed |= write(marker, content, previous_marker)
+        if directory is not None:
+            print(f"trusted antigravity workspace {directory}")
+        elif changed:
+            print("changed")
+    finally:
+        os.close(fd)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except UnicodeError:
+        sys.exit("antigravity enrollment input must be utf-8")
+    except (ValueError, OSError) as error:
+        sys.exit(str(error))

@@ -282,6 +282,8 @@ ai_install_profiles() {
     "$home/bin/agy" 0755 shell.config || return 1
   install_managed_file "$(dev_server_assets_dir)/routers/agy-observer" \
     "$home/.local/share/dev-server/agy-observer" 0755 shell.config || return 1
+  install_managed_file "$(dev_server_assets_dir)/routers/agy-enrollment" \
+    "$home/.local/share/dev-server/agy-enrollment" 0755 shell.config || return 1
   install_managed_file "$(dev_server_assets_dir)/routers/agy-research" \
     "$home/.local/share/dev-server/agy-research" 0755 shell.config || return 1
   for command in claude-work claude-work2; do
@@ -624,10 +626,21 @@ ai_maintain_codex_daemons() {
 }
 
 ai_install() {
-  (($# == 0)) || die 'ai_install accepts no arguments'
-  local footers row footer_status=0
+  (($# >= 1 && $# <= 2)) || die 'ai_install needs the target and an optional agy account input'
+  local target="$1" account="${2:-}" home footers row enrolled footer_status=0
   ai_validate_inputs
   ai_install_dirs || return 1
+  if [[ -n "$account" ]]; then
+    home="$(dev_server_home)"
+    if ! enrolled="$(HOME="$home" "$(dev_server_assets_dir)/routers/agy-enrollment" apply "$target" <"$account" 2>&1)"; then
+      render_result ERROR agy.enrollment "$enrolled"
+      return 1
+    fi
+    if [[ "$enrolled" == changed ]]; then
+      render_result CHANGED agy.enrollment 'installed the local subscriber and managed settings'
+      render_result ACTION agy.login 'verify the stock personal agy login locally, and sign in there if prompted'
+    fi
+  fi
   ai_install_claude_settings || return 1
   ai_install_codex || return $?
   footers="$(python3 "$(dev_server_assets_dir)/../lib/codex-statusline.py" "$(dev_server_home)")" || footer_status=$?
@@ -638,6 +651,6 @@ ai_install() {
   ai_install_claude || return $?
   ai_install_profiles || return 1
   ai_install_instructions || return 1
-  ai_install_agy_assignment_reader || return $?
-  ai_install_antigravity
+  ai_install_antigravity || return $?
+  ai_install_agy_assignment_reader
 }

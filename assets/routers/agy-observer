@@ -17,6 +17,10 @@ skid = home / ".local/bin/skid"
 command = shlex.join([str(home / ".local/share/dev-server/agy-observer"), "render"])
 
 
+class ObserverConflict(ValueError):
+    pass
+
+
 def read(path):
     if not path.exists():
         return {}
@@ -61,6 +65,27 @@ def render():
     return 0
 
 
+def observe_status_line(current):
+    if current is not None and (
+        not isinstance(current, dict) or current.get("enabled", True) is not True
+        or current.get("type", "command") not in ("", "command")
+        or ("command" in current and not isinstance(current["command"], str))
+    ):
+        raise ObserverConflict("agy observation unavailable: status line disabled or unsupported")
+    return current or {}
+
+
+def check():
+    if not os.access(skid, os.X_OK) or not receipt.is_file() or not settings.is_file():
+        return 89
+    state = read(receipt)
+    current = observe_status_line(read(settings).get("statusLine"))
+    if "original" not in state or current.get("command") != command:
+        raise ObserverConflict("agy observation conflicts with changed settings")
+    observe_status_line(state["original"])
+    return 0
+
+
 def configure(install):
     if not install and not receipt.exists():
         return
@@ -70,25 +95,20 @@ def configure(install):
     if install:
         if not os.access(skid, os.X_OK):
             raise SystemExit("agy observation unavailable: skid executable missing")
-        if current is not None and (
-            not isinstance(current, dict) or current.get("enabled", True) is not True
-            or current.get("type", "command") not in ("", "command")
-            or ("command" in current and not isinstance(current["command"], str))
-        ):
-            raise SystemExit("agy observation unavailable: status line disabled or unsupported")
+        status = observe_status_line(current)
         if state:
             # A partially installed observer may still have its recorded original.
-            if current != state["original"] and (current or {}).get("command") != command:
-                raise SystemExit("agy observation conflicts with a changed status line")
-        elif (current or {}).get("command") == command:
-            raise SystemExit("agy observation conflicts with an existing observer setting")
+            if "original" not in state or current != state["original"] and status.get("command") != command:
+                raise ObserverConflict("agy observation conflicts with a changed status line")
+        elif status.get("command") == command:
+            raise ObserverConflict("agy observation conflicts with an existing observer setting")
         else:
             state = {"original": current}
             write(receipt, state)
-        original = state["original"] or {}
-        status = dict(current or {})
+        original = observe_status_line(state["original"])
+        previous_command = status.get("command")
         status["command"] = command
-        if not original.get("command") and (current or {}).get("command") != command:
+        if not original.get("command") and previous_command != command:
             status["stack_with_default"] = True
         document["statusLine"] = status
         write(settings, document)
@@ -126,6 +146,8 @@ if __name__ == "__main__":
         match sys.argv[1:]:
             case ["render"]:
                 sys.exit(render())
+            case ["check"]:
+                sys.exit(check())
             case ["install" | "remove" as operation]:
                 # Fleet apply and restart can reconcile the same login at once.
                 fd = os.open(receipt.parent, os.O_RDONLY)
@@ -135,6 +157,9 @@ if __name__ == "__main__":
                 finally:
                     os.close(fd)
             case _:
-                sys.exit("usage: agy-observer install|remove|render")
+                sys.exit("usage: agy-observer check|install|remove|render")
+    except ObserverConflict as error:
+        print(error, file=sys.stderr)
+        sys.exit(87)
     except (OSError, ValueError, KeyError, TypeError):
         sys.exit("agy observation unavailable: could not read or update local settings")
