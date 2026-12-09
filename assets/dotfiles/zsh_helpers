@@ -57,6 +57,10 @@ _devbox_profile_wait_finish() {
   IFS=' ' read -r armed child phase <"$record" || return 0
   [[ $armed == "$nonce" && $child == <1-> && $phase == running ]] || return 0
   (umask 077
+   if [[ "$status_code" == 0 && "${2:-}" == "$nonce" ]]; then
+     print -r -- "$nonce $child 0" >"$record.$nonce" &&
+       command mv -f -- "$record.$nonce" "$record.$nonce.returned" || :
+   fi
    print -r -- "$nonce $child $status_code" >"$record.$nonce" &&
      command mv -f -- "$record.$nonce" "$record") 2>/dev/null || :
 }
@@ -67,7 +71,7 @@ _devbox_profile_foreground() {
   _devbox_profile_wait_arm "$1"
   local status_code=0
   builtin eval -- "$2" || status_code=$?
-  _devbox_profile_wait_finish "$status_code"
+  _devbox_profile_wait_finish "$status_code" "$1"
   return "$status_code"
 }
 
