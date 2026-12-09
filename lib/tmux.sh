@@ -3,7 +3,7 @@
 tmux_verify_pin() {
   local binary="${1:?tmux binary required}" observed
   observed="$("$binary" -V)" || die "could not read tmux version: $binary"
-  [[ "$observed" == 'tmux 3.8-skid3' ]] || die "expected tmux 3.8-skid3 at $binary"
+  [[ "$observed" == 'tmux 3.8-skid4' ]] || die "expected tmux 3.8-skid4 at $binary"
 }
 
 # Build without changing the current client or server. The quiet-window
@@ -14,9 +14,9 @@ tmux_build_pinned() (
   local -a configure=(--enable-utf8proc)
   [[ "$target" == /* && ! -e "$target" && ! -L "$target" ]] || die 'tmux staging needs a new absolute output path'
   assets="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-  checksum="$(cat "$assets/tmux-3.8-skid3.patch.sha256")" || die 'tmux patch checksum is missing'
+  checksum="$(cat "$assets/tmux-3.8-skid4.patch.sha256")" || die 'tmux patch checksum is missing'
   [[ "$checksum" =~ ^[a-f0-9]{64}$ ]] || die 'invalid tmux patch checksum'
-  [[ "$(dev_server_sha256 "$assets/tmux-3.8-skid3.patch")" == "$checksum" ]] || die 'tmux patch digest mismatch'
+  [[ "$(dev_server_sha256 "$assets/tmux-3.8-skid4.patch")" == "$checksum" ]] || die 'tmux patch digest mismatch'
   require_cmd curl tar git autoreconf make cc pkg-config
   build_dir="$(mktemp -d "${TMPDIR:-/tmp}/dev-server-tmux.XXXXXX")" || die 'could not create tmux build directory'
   trap 'rm -rf -- "$build_dir"' EXIT
@@ -30,7 +30,7 @@ tmux_build_pinned() (
     die 'tmux source digest mismatch'
   tar -xzf "$build_dir/tmux.tar.gz" -C "$build_dir" || die 'could not extract pinned tmux'
   cd "$build_dir/tmux-3.8" || die 'tmux source directory is missing'
-  git apply --whitespace=error "$assets/tmux-3.8-skid3.patch" || die 'could not apply pane-client patch'
+  git apply --whitespace=error "$assets/tmux-3.8-skid4.patch" || die 'could not apply pane-client patch'
   autoreconf -fi || die 'could not regenerate tmux configuration'
   if [[ "$(uname -s)" == Darwin ]]; then
     local prefix flags dir

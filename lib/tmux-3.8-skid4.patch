@@ -226,19 +226,19 @@ index 64fc0bb..f32d577 100644
  
  	if (wlp != NULL)
 diff --git a/configure.ac b/configure.ac
-index 9b325bc..132413e 100644
+index 9b325bc..6ad39c5 100644
 --- a/configure.ac
 +++ b/configure.ac
 @@ -1,6 +1,6 @@
  # configure.ac
  
 -AC_INIT([tmux], 3.8)
-+AC_INIT([tmux], 3.8-skid3)
++AC_INIT([tmux], 3.8-skid4)
  AC_PREREQ([2.60])
  
  AC_CONFIG_AUX_DIR(etc)
 diff --git a/format.c b/format.c
-index 26a64f9..39de747 100644
+index 26a64f9..74a4009 100644
 --- a/format.c
 +++ b/format.c
 @@ -953,6 +953,13 @@ format_cb_start_path(struct format_tree *ft)
@@ -264,10 +264,20 @@ index 26a64f9..39de747 100644
  	cmd = osdep_get_name(wp->fd, wp->tty);
  	if (cmd == NULL || *cmd == '\0') {
  		free(cmd);
-@@ -2584,6 +2593,15 @@ format_cb_pane_pid(struct format_tree *ft)
+@@ -2584,6 +2593,25 @@ format_cb_pane_pid(struct format_tree *ft)
  	return (NULL);
  }
  
++/* Zero denotes a qualified server with no deliberately empty target. */
++static void *
++format_cb_pane_empty_serial(struct format_tree *ft)
++{
++	if (ft->wp != NULL && (ft->wp->flags & PANE_EMPTY))
++		return (format_printf("%llu",
++		    (unsigned long long)ft->wp->spawn_serial));
++	return (xstrdup("0"));
++}
++
 +static void *
 +format_cb_pane_spawn_serial(struct format_tree *ft)
 +{
@@ -280,7 +290,7 @@ index 26a64f9..39de747 100644
  /* Callback for pane_pipe. */
  static void *
  format_cb_pane_pipe(struct format_tree *ft)
-@@ -3849,6 +3867,9 @@ static const struct format_table_entry format_table[] = {
+@@ -3849,6 +3877,9 @@ static const struct format_table_entry format_table[] = {
  	{ "pane_command_status", FORMAT_TABLE_STRING,
  	  format_cb_pane_command_status
  	},
@@ -290,7 +300,17 @@ index 26a64f9..39de747 100644
  	{ "pane_current_command", FORMAT_TABLE_STRING,
  	  format_cb_current_command
  	},
-@@ -3951,6 +3972,9 @@ static const struct format_table_entry format_table[] = {
+@@ -3867,6 +3898,9 @@ static const struct format_table_entry format_table[] = {
+ 	{ "pane_dead_time", FORMAT_TABLE_TIME,
+ 	  format_cb_pane_dead_time
+ 	},
++	{ "pane_empty_serial", FORMAT_TABLE_STRING,
++	  format_cb_pane_empty_serial
++	},
+ 	{ "pane_fg", FORMAT_TABLE_STRING,
+ 	  format_cb_pane_fg
+ 	},
+@@ -3951,6 +3985,9 @@ static const struct format_table_entry format_table[] = {
  	{ "pane_search_string", FORMAT_TABLE_STRING,
  	  format_cb_pane_search_string
  	},
