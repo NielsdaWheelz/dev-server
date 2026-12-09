@@ -42,29 +42,39 @@ desired yaml.
 
 ## native ai maintenance
 
-all codex account wrappers use `$HOME/.local/bin/codex`. install the signed
-skid release containing the qualified executable digest. obtain the complete
-reviewed receiver archive for this host and its independently recorded sha256.
-from the dev-server checkout, or from `~/.local/share/dev-server` on devbox, run
+all personal account wrappers invoke
+`$HOME/.local/bin/codex` or `$HOME/.local/bin/claude`. upstream owns their
+symlinks, release directories and upgrades. existing processes keep loaded code;
+account daemons may use separate upstream-managed packages.
 
-```sh
-scripts/provision-codex-receiver /absolute/kit.tar.gz "$reviewed_kit_sha256"
-```
+normal apply on macbook, arch and devbox is the checked codex maintenance path. it
+downloads the unchanged official installer, checks nonempty content and shell
+syntax, checks execution status, then revalidates the canonical native command.
+it runs even for healthy codex, using the fixed host-owner `HOME`, personal
+`CODEX_HOME`, `.local/bin` installation directory, owner cwd and closed stdin.
+this is the upstream installer with explicit context, not a custom installer.
 
-the provisioner checks the archive, target, helpers, executable pin and native
-version. one upstream `standalone/current` link selects the generation for
-future invocations. previous releases and running processes keep their images.
-ordinary apply rechecks the selected files and returns an action if they differ.
-repeat the handoff when the signed skid pin changes. upstream standalone
-installers and direct `codex update` change this same selection and require
-requalification.
+installer execution clears `CODEX_MANAGED_BY_NPM`, `CODEX_MANAGED_BY_BUN`,
+`CODEX_MANAGED_BY_PNPM`, `CODEX_MANAGED_BY_VITE_PLUS` and
+`CODEX_MANAGED_PACKAGE_ROOT`, including empty and `0` values. it fixes
+`CODEX_INSTALL_DAEMON_ONLY=0`, unsets `CODEX_INSTALL_DEFER_SELECTION`,
+`CODEX_INSTALL_IF_LATEST` and `CODEX_INSTALL_IF_CURRENT`, and preserves upstream
+release/transport selectors such as `CODEX_RELEASE`. upstream defaults to latest
+and owns layout and integrity. inherited work context cannot redirect maintenance.
+
+healthy codex maintenance needs network access and may change the version.
+`UPDATED` records any version difference, including a downgrade; unchanged means
+no observed version change, not proof of newest. failure returns `ERROR`, status
+`1`; earlier completed operations and partial upstream state may remain. repair
+and rerun; there is no fallback or automatic rollback. normal apply also runs the
+host's ordinary package policy; deploying this source change does not require a
+full rolling host upgrade or add a public maintenance mode.
 
 working native claude is adopted without installer, updater or release lookup.
 missing claude still uses its official installer. its
 [activation-result defect](issues/claude-native-update-activation.md) blocks
 strict updater integration. normal apply preserves account update policy and
-uses each codex wrapper to start/reuse, update and inspect its dedicated daemon.
-if a daemon reports a legacy standalone package, maintenance stops before update.
+uses each codex wrapper to start/reuse, update and inspect its native daemon.
 upstream activation may interrupt active work.
 
 generated account wrappers, version inspection and the
@@ -90,9 +100,11 @@ selection remains old; this command has no strict activation-failure guarantee:
     "$HOME/.local/bin/claude" update </dev/null)
 ```
 
-for claude repair use its [official installer](https://claude.ai/install.sh).
-keep `~/bin` before `~/.local/bin` in `PATH`. preserve conflicting files at
-either canonical command for operator inspection.
+for native repair, use the official [codex installer](https://chatgpt.com/codex/install.sh)
+or [claude installer](https://claude.ai/install.sh) as the host owner with the
+installation context above. keep `~/bin` before `~/.local/bin` in `PATH`.
+a broken link, script or invalid provider at the canonical path requires
+operator repair; apply preserves it and returns `ACTION`, status `2`.
 
 skid service recovery does not roll back provider installations or account data.
 

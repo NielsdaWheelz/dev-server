@@ -40,7 +40,7 @@ remaining qualification is recorded
 | pacman/yay | full `pacman -Syu` with declared packages, then declared aur packages |
 | ubuntu apt | refresh metadata and reconcile declared packages to repository candidates |
 | tmux | pinned upstream source and pane-client patch; stage with `scripts/stage-tmux`; activate in the fleet quiet window |
-| codex receiver kit | provision the reviewed host archive explicitly, then verify the signed skid executable pin on apply |
+| codex official native installer | bootstrap missing codex; maintain working native codex on every apply, then revalidate |
 | skid bootstrap | verify the reviewed bootstrap, then install the latest signed stable release |
 | claude official native installer | bootstrap missing claude; adopt working native claude; maintenance awaits the upstream activation fix |
 | repo pins | install declared exact versions |
@@ -249,24 +249,45 @@ process directly.
 
 | owner | responsibility |
 |---|---|
-| upstream | standalone package layout, dedicated daemon package and claude bootstrap |
-| dev-server | admit a complete local codex kit, atomically select its generation, verify its files, install account wrappers and owned configuration |
-| skid installer | verify the signed release containing the host-specific receiver executable digest |
-| user | supply the reviewed archive and its independent digest, manage provider accounts and settings |
+| upstream native installers | executable contents, release directories, integrity, selection, update metadata and native repair |
+| dev-server ai tools | run checked official installers for codex maintenance and missing claude; verify canonical native providers; install account wrappers and owned configuration |
+| dev-server launch, admission and memory configuration owners | remove inherited installer provenance before canonical native codex execution |
+| user and upstream settings | upstream release selectors, account channels, automatic updates and manual upgrades; no repository provider-version pin |
+| skid | use existing account homes and the codex account wrapper, which execs the canonical command; verify its own integration |
 
-`scripts/provision-codex-receiver` takes an absolute archive path and its sha256.
-the host-specific package must supply native codex, exec server, code mode host,
-ripgrep, and linux bubblewrap. its selected codex executable must match the
-installed signed skid release pin. admission preserves packaged resources and
-validates the native version against the metadata. under the upstream standalone
-install lock the provisioner selects `releases/receiver-<archive sha256>` with
-one atomic `current` switch. canonical wrapper targets stay fixed. previous
-generations remain addressable while their processes run.
+use the unchanged official standalone installers at
+`https://chatgpt.com/codex/install.sh` and `https://claude.ai/install.sh`.
+download each requested script to a temporary file over https, reject empty or
+invalid shell syntax, and check execution status. run as the host owner with
+`HOME=owner_home`. codex runs with cwd=`owner_home` and closed stdin, and fixes
+`CODEX_HOME=owner_home/.codex`, `CODEX_INSTALL_DIR=owner_home/.local/bin` and
+`CODEX_NON_INTERACTIVE=1`. claude bootstrap unsets `CLAUDE_CONFIG_DIR`.
+inherited work-account context must not redirect the shared installation.
+keep account wrappers ahead of canonical commands in the managed shell path.
 
-ordinary apply verifies the selected generation. a missing or incompatible
-selection returns an action for the local kit handoff. claude bootstrap runs
-its checked official installer with owner home and `CLAUDE_CONFIG_DIR` unset.
-working native claude is adopted. conflicting commands are preserved for repair.
+codex installer execution clears the exact five provenance keys below, fixes
+`CODEX_INSTALL_DAEMON_ONLY=0`, and unsets `CODEX_INSTALL_DEFER_SELECTION`,
+`CODEX_INSTALL_IF_LATEST` and `CODEX_INSTALL_IF_CURRENT`. this requests the cli
+without conditional-selection shortcuts. preserve upstream release/transport
+selectors, including `CODEX_RELEASE`; absent a release selector, upstream's
+default is latest. upstream owns layout, integrity, selection and bookkeeping.
+
+| canonical command state | apply behavior |
+|---|---|
+| absent | invoke its official native installer; revalidate canonical native command/version; report `INSTALLED` |
+| working native codex | run the checked official installer even when healthy; revalidate; report `UPDATED` only for a before/after version difference, including a downgrade |
+| working native claude | adopt it without installer, updater or release lookup; retain personal update policy |
+| broken link, invalid executable or conflicting script (including npm launchers) | preserve the path; report concrete native repair `ACTION`, status `2`; do not maintain it |
+
+failed download, installer execution or post-install admission is `ERROR`, status
+`1`. earlier completed operations remain applied; partial upstream state may
+remain. report repair; no fallback or automatic rollback. equal versions emit
+no provider mutation event and prove only no observed version change, not newest.
+codex maintenance needs network access and may advance the version on an
+unchanged checkout; normal apply can fail. admission validates the native
+executable and expected provider version output without requiring a particular
+version, absolute symlink target or release
+directory schema. the canonical command is the installation interface.
 
 on each host, apply also installs the antigravity cli at
 `owner_home/.local/bin/agy`. bootstrap runs the checked official installer from
@@ -291,8 +312,10 @@ and other profiles continue.
 claude maintenance is deferred because its native updater can return success
 after launcher activation fails. preserve bootstrap/adoption until the
 [upstream activation contract](docs/issues/claude-native-update-activation.md)
-is corrected. normal apply must not invoke a claude updater. the dedicated daemon package retains its upstream updater. a legacy daemon
-reporting a shared standalone command requires operator action before update.
+is corrected. normal apply must not invoke a claude updater. codex's direct
+`update` command can hide installer-download failure through its shell pipeline;
+the [pipeline issue](docs/issues/codex-self-update-pipeline.md) explains why apply
+uses the checked official script instead.
 
 installation ownership is independent of account selection. the three owned
 native invocation sites remove exactly `CODEX_MANAGED_BY_NPM`,
@@ -314,7 +337,7 @@ agent launches use the managed router and the same named account homes. skid no
 longer installs replacement provider functions. direct canonical invocations and external
 package internals remain outside these owned boundaries.
 
-normal workstation/devbox apply verifies the selected codex receiver kit.
+normal workstation/devbox apply is the checked codex maintenance path.
 upstream installation detection cannot find the shared installation when
 `CODEX_HOME` selects a work account;
 [the upstream issue](docs/issues/codex-installation-discovery.md) records that
@@ -541,12 +564,9 @@ publication and qualify the effective thread before cognition resumes.
 
 upstream codex owns each account daemon, discovery, packages, selection and
 updates. apply uses each `codex`, `codex-work` and `codex-work2` wrapper in
-order. it starts or reuses the daemon, checks that its reported executable
-belongs to that account's dedicated daemon package, then runs plain `update`
-and `version`. if the daemon still shares the standalone cli, apply stops
-before update so it cannot replace the qualified receiver. a failed or
-uncertain operation stops dependent work and requires inspection before
-retry. no forced restart or `--from-cli` pin is added. cli and
+order: native `app-server daemon start` (start/reuse), plain `update`, then
+`version`. a failed or uncertain operation stops dependent work and requires
+inspection before retry. no forced restart or `--from-cli` pin is added; cli and
 daemon versions may differ. upstream activation may interrupt clients; a running
 version proves neither conversation continuity nor that settings requiring a
 restart were loaded. managed sessions read native daemon status. an explicit, qualified account-wide

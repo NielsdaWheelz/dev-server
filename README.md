@@ -153,9 +153,16 @@ against the effective provider settings.
 [the runbook](docs/gateway-separation-runbook.md#provider-and-jarvis-contract)
 describes how jarvis uses the enrolled skid client.
 
-normal apply verifies the selected codex kit against the installed signed skid
-release. provision a matching local kit before using codex recovery. the
-[runbook](docs/gateway-separation-runbook.md#native-ai-maintenance) gives the command.
+normal `apply` on the managed hosts maintains codex through the checked
+official installer even when its native command already works. this requires network
+access, can advance the version on an unchanged checkout and can fail. upstream
+defaults to latest unless its release selector, such as `CODEX_RELEASE`, says
+otherwise. dev-server fixes the host-owner `HOME`, `CODEX_HOME=owner_home/.codex`
+and `CODEX_INSTALL_DIR=owner_home/.local/bin`, independently of inherited
+work-account selectors.
+`UPDATED` means the before/after version differs; equal versions prove only no
+observed version change. completed earlier operations remain after a failure;
+there is no fallback or automatic rollback.
 
 apply installs the antigravity cli as `~/.local/bin/agy` on each host and
 runs `agy update` on an existing native installation. sign in interactively by
@@ -171,7 +178,8 @@ installer; working native commands are not updated by apply. its
 strict maintenance. invalid canonical commands are preserved and produce a
 repair `ACTION`. daemon maintenance uses native start/reuse, update and version
 checks; it does not force a restart or change account update settings or npm's
-prefix. native update may interrupt clients. dev-server keeps prior receiver generations. upstream manages dedicated daemon packages.
+prefix. native update may interrupt clients. the official cli installer owns its
+eligible release cleanup; account-daemon retention is upstream-owned.
 
 future account and skid cli invocations follow the canonical selection without
 a repository edit or gateway restart. an updated executable needs managed

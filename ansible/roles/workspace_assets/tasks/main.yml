@@ -10,7 +10,6 @@
   loop:
     - ""
     - lib
-    - scripts
     - assets
     - assets/dotfiles
     - assets/routers
@@ -30,20 +29,11 @@
     - tmux.sh
     - dotfiles.sh
     - ai-tools.sh
-    - codex-receiver.py
     - codex-statusline.py
     - memory.sh
     - skidbladnir.sh
     - activation.sh
     - activation.py
-
-- name: Install local receiver kit provisioner
-  ansible.builtin.copy:
-    src: "{{ playbook_dir }}/../../scripts/provision-codex-receiver"
-    dest: "/home/{{ devbox_user }}/.local/share/dev-server/scripts/provision-codex-receiver"
-    owner: "{{ devbox_user }}"
-    group: "{{ devbox_user }}"
-    mode: "0755"
 
 - name: Install exact dotfile assets
   ansible.builtin.copy:

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 ai_profile_launch() {
-  local provider="$1" executable="$2" address prior_pid="${SKID_NATIVE_RECEIVER_PID:-}"
+  local provider="$1" executable="$2" address
   shift 2
   [[ -z "${SKID_MANAGED_SOCKET:-}" ]] || return 78
   unset SKID_REPLY_TO SKID_NATIVE_RECEIVER_PID SKID_NATIVE_PROFILE SKID_NATIVE_ACCESS SKID_NATIVE_CWD SKID_NATIVE_ARGV_SHA256
@@ -45,23 +45,6 @@ ai_profile_launch() {
     unset SKID_NATIVE_WAIT_NONCE SKID_NATIVE_WAIT_PARENT
   fi
   if [[ "$provider" == codex && -n "${SKID_REPLY_TO:-}" ]]; then
-    # A child started in the provider's shell must open its own report. Keep a
-    # receipt explicitly supplied by Skid for this dispatch or by the caller.
-    if [[ -n "$prior_pid" && -z "${SKID_NATIVE_RECEIVER_BIRTH:-}" ]]; then
-      unset CODEX_TUI_RECEIVER_FILE CODEX_TUI_RECEIVER_LAUNCH
-    fi
-    if [[ -z "${CODEX_TUI_RECEIVER_FILE:-}" && -z "${CODEX_TUI_RECEIVER_LAUNCH:-}" && "${CODEX_HOME:-}" == /* ]]; then
-      local dir="$CODEX_HOME/skid-receivers" nonce
-      if [[ -r /proc/sys/kernel/random/uuid ]]; then
-        read -r nonce </proc/sys/kernel/random/uuid || nonce=''
-      else
-        nonce="$(uuidgen 2>/dev/null | tr '[:upper:]' '[:lower:]')" || nonce=''
-      fi
-      if [[ "$nonce" =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]] &&
-        (umask 077; mkdir -p -- "$dir"); then
-        export CODEX_TUI_RECEIVER_FILE="$dir/$$.json" CODEX_TUI_RECEIVER_LAUNCH="$nonce"
-      fi
-    fi
     # Codex preserves a loaded daemon thread's tool environment on rejoin.
     set -- --no-daemon -c "shell_environment_policy.set.SKID_REPLY_TO=\"$SKID_REPLY_TO\"" "$@"
   fi
