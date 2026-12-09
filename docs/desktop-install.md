@@ -97,5 +97,3 @@ before the desktop packages or the tmux version check.
    and select the desired audio output. confirm nvidia acceleration and steam
    playback in a representative game. [display checks](issues/desktop-display-links.md)
 4. verify a second ordinary apply preserves the installation and enrollment.
-   run a representative development integration suite before handing over
-   heavy work. [development handoff](issues/desktop-host-migration.md)
