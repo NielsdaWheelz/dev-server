@@ -1,10 +1,9 @@
 # dev-server
 
 one-user host configuration for `macbook`, the huawei laptop `arch`, the
-gaming workstation `desktop`, and the hetzner `devbox`.
+gaming workstation [`desktop`](docs/desktop.md), and the hetzner `devbox`.
 
-nexus and jarvis run on devbox. heavy development runs on macbook until the
-[desktop handoff](docs/desktop.md).
+nexus and jarvis run on devbox.
 
 ```sh
 ./workstation apply

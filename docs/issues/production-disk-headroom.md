@@ -13,7 +13,7 @@ referenced evidence were preserved. postgres accepted connections and nexus
 production containers remained healthy in the cleanup checks.
 
 at 07:22:25 utc, the filesystem was 60% used with 63,175,106,560 usable bytes
-(58.84 gib) and 8,464,503 available inodes. new heavy development runs on the mac.
+(58.84 gib) and 8,464,503 available inodes.
 
 use the [capacity runbook](../../README.md#postgresql-disk-capacity) to inspect
 the local journal. close after measuring usable bytes and inodes above the
