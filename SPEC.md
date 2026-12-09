@@ -183,10 +183,13 @@ more privileged consumer. interrupted activation must remain retryable.
 | `system.reboot` | report only |
 
 `lib/tmux.sh` stages the verified upstream source and pane-client patch without
-changing the installed client. apply verifies the installed pin. the quiet-window
-operator publishes it at `~/.local/bin/tmux` on linux and the existing launchd
-tmux path on macbook. skid owns empty-server retirement and verifies its own
-terminal service. ordinary host apply defers terminal activation.
+changing the installed client. apply verifies the installed pin and defers
+activation. a signed live recovery cutover publishes the staged executable at
+the unchanged service launch path while starts are paused. skid admits the exact
+surviving server and verifies the unchanged service definition and runtime
+bundle. only the next service start uses the new executable. a changed runtime
+or service definition requires the drained procedure. skid owns empty-server
+retirement and checks new service readiness against the current pin.
 
 package installation precedes activation; dotfiles install the config first.
 skid is the sole workspace recovery owner. resurrect and continuum are no longer installed or

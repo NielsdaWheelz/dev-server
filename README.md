@@ -40,17 +40,22 @@ the fleet pins tmux 3.8 with skid's pane-client patch. `scripts/stage-tmux PATH`
 builds a checked artifact at a new absolute path. apply verifies the pin and keeps
 terminal activation separate.
 
-stage while the current release serves work. in the agreed quiet window, pause
-new starts and drain the default and private servers. abort before publishing if
-work needs to resume. retain and hash the outgoing client outside the publish
-paths. test that it can reach the old server with its required libraries. on
-linux, publish the pin at `~/.local/bin/tmux`, update the skid user unit to that
-absolute path and reload systemd without restarting the unit. on macbook,
-publish at the existing launchd tmux path. run the staged skid binary with
-`update --retire-empty-tmux OUTGOING`. tmux rechecks emptiness
-when it exits. this command checks the new service using a disposable pane.
-keep starts paused if any host fails. then update gateways, desktop and phone
-together and verify installed visits. delete the retained client after retirement.
+stage while the current release serves work. for a signed live recovery cutover,
+pause new starts and publish the checked executable atomically at the existing
+terminal service launch path. do not stop the service or change its definition.
+run the reviewed signed installer. it must admit the exact old server under an
+unchanged service and verified runtime bundle. the published executable is for
+the next service start. verify existing visits before resuming starts. changing
+the supervisor bundle or service definition is not a live cutover.
+
+to replace the running service instead, drain the default and private servers
+in the quiet window. retain and hash the outgoing client outside the publish
+paths and verify it still reaches the old server. on linux publish to
+`~/.local/bin/tmux`, update the unit to that path and reload systemd. on macbook
+publish at the existing launchd path. run the staged skid binary with
+`update --retire-empty-tmux OUTGOING`. it rechecks emptiness and probes the new
+service with a disposable pane. keep starts paused on failure. verify installed
+visits after updating the gateways and clients, then delete the outgoing client.
 
 when starting an interactive tmux server from automation, clear inherited
 `NO_COLOR` first (`env -u NO_COLOR tmux ...`); the server otherwise passes that

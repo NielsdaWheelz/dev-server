@@ -1,2 +1,1 @@
-assets/codex/native-agent.patch whitespace=-blank-at-eol
-lib/tmux-3.8-skid3.patch whitespace=-blank-at-eol,-space-before-tab
+lib/tmux-3.8-skid4.patch whitespace=-blank-at-eol,-space-before-tab
