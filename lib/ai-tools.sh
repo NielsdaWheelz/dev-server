@@ -82,18 +82,9 @@ ai_run_native_installer() (
   home="$(dev_server_home)"
   # Managed shells already own path order; keep installers from adding a block.
   export PATH="$home/bin:$home/.local/bin:$PATH"
-  case "$provider" in
-  codex)
-    url=https://chatgpt.com/codex/install.sh
-    repair="rerun $url with CODEX_HOME=$home/.codex and CODEX_INSTALL_DIR=$home/.local/bin"
-    cd "$home" || die "could not enter codex installation owner home: $home"
-    ;;
-  claude)
-    url=https://claude.ai/install.sh
-    repair="rerun $url with HOME=$home and CLAUDE_CONFIG_DIR unset"
-    ;;
-  *) die "unknown native provider: $provider" ;;
-  esac
+  [[ "$provider" == claude ]] || die "unsupported native installer: $provider"
+  url=https://claude.ai/install.sh
+  repair="rerun $url with HOME=$home and CLAUDE_CONFIG_DIR unset"
   require_cmd bash
   require_cmd curl
   installer="$(mktemp "${TMPDIR:-/tmp}/dev-server-$provider-install.XXXXXX")" ||
@@ -103,44 +94,20 @@ ai_run_native_installer() (
     die "could not download the official $provider installer"
   [[ -s "$installer" ]] || die "empty $provider installer candidate"
   bash -n "$installer" || die "invalid $provider installer syntax"
-  case "$provider" in
-  codex)
-    env -u CODEX_MANAGED_BY_NPM -u CODEX_MANAGED_BY_BUN \
-      -u CODEX_MANAGED_BY_PNPM -u CODEX_MANAGED_BY_VITE_PLUS \
-      -u CODEX_MANAGED_PACKAGE_ROOT \
-      -u CODEX_INSTALL_DEFER_SELECTION -u CODEX_INSTALL_IF_LATEST \
-      -u CODEX_INSTALL_IF_CURRENT \
-      HOME="$home" CODEX_HOME="$home/.codex" CODEX_INSTALL_DIR="$home/.local/bin" \
-      CODEX_NON_INTERACTIVE=1 CODEX_INSTALL_DAEMON_ONLY=0 bash "$installer" </dev/null ||
-      die "$provider native installation failed; partial state may remain; $repair"
-    ;;
-  claude)
-    env -u CLAUDE_CONFIG_DIR HOME="$home" bash "$installer" ||
-      die "$provider native installation failed; partial state may remain; $repair"
-    ;;
-  esac
+  env -u CLAUDE_CONFIG_DIR HOME="$home" bash "$installer" ||
+    die "$provider native installation failed; partial state may remain; $repair"
 )
 
 ai_install_codex() {
-  local home binary version previous_version=""
+  local home version expected
   home="$(dev_server_home)"
-  binary="$home/.local/bin/codex"
-  if [[ -e "$binary" || -L "$binary" ]]; then
-    if ! previous_version="$(ai_native_version codex "$binary")"; then
-      render_result ACTION 'AI tool codex' "invalid native command at $binary; preserve the conflict and follow docs/gateway-separation-runbook.md#native-ai-maintenance; repair with https://chatgpt.com/codex/install.sh using CODEX_HOME=$home/.codex CODEX_INSTALL_DIR=$home/.local/bin"
-      return 2
-    fi
+  if expected="$(python3 "$(dev_server_assets_dir)/../lib/codex-receiver.py" check "$home")" &&
+    version="$(ai_native_version codex "$home/.local/bin/codex")" && [[ "$version" == "$expected" ]]; then
+    render_result 'UP TO DATE' 'AI tool' "qualified codex@$version"
+    return 0
   fi
-  ai_run_native_installer codex || return $?
-  version="$(ai_native_version codex "$binary")" ||
-    die "codex native installation is invalid; partial state may remain; rerun https://chatgpt.com/codex/install.sh with CODEX_HOME=$home/.codex CODEX_INSTALL_DIR=$home/.local/bin"
-  if [[ -z "$previous_version" ]]; then
-    render_result INSTALLED 'AI tool' "codex@$version"
-  elif [[ "$version" != "$previous_version" ]]; then
-    render_result UPDATED 'AI tool' "codex@$version"
-  else
-    render_result 'UP TO DATE' 'AI tool' "codex@$version (version unchanged)"
-  fi
+  render_result ACTION 'AI tool codex' 'install the signed skid release, then run scripts/provision-codex-receiver with the matching kit and reviewed archive sha256'
+  return 2
 }
 
 ai_install_claude() {
@@ -514,6 +481,8 @@ try:
     if operation == "start":
         if status not in ("started", "alreadyRunning"):
             raise ValueError("unknown start outcome")
+        if value.get("managedCodexPath") != sys.argv[2]:
+            raise ValueError("daemon update shares the standalone CLI selection")
         print(status)
     elif operation == "update":
         if status not in ("updated", "noUpdate", "unsupported"):
@@ -534,7 +503,7 @@ try:
         raise ValueError("unknown operation")
 except (ValueError, TypeError):
     raise SystemExit(2)
-' "$1"
+' "$1" "${2:-}"
 }
 
 # Optional leading command (systemd-run) encloses the wrapper and its children.
@@ -579,7 +548,7 @@ ai_maintain_codex_daemons() {
         status=2
         break
       fi
-      if ! result="$(printf '%s' "$output" | ai_codex_daemon_result "$operation")"; then
+      if ! result="$(printf '%s' "$output" | ai_codex_daemon_result "$operation" "$home/.$command/packages/app-server-daemon/current/bin/codex")"; then
         render_result ACTION "AI daemon $command" "native $operation outcome unavailable; changes may have applied; inspect with $command app-server daemon version before retrying"
         status=2
         break

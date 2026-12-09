@@ -577,7 +577,7 @@ devbox_snapshot() {
   agy_input="$(skidbladnir_agy_input "$root")" || return 1
   if [[ -n "$agy_input" ]]; then private_inputs+=("$agy_input"); fi
   dev_server_declared_snapshot "$root" \
-    ansible ansible.cfg assets cloud-init-devbox.template.yaml lib "${private_inputs[@]}"
+    ansible ansible.cfg assets cloud-init-devbox.template.yaml lib scripts/provision-codex-receiver "${private_inputs[@]}"
 }
 
 devbox_stage_declared_inputs() {
@@ -588,6 +588,9 @@ devbox_stage_declared_inputs() {
   devbox_declared_stage="$(mktemp -d "${TMPDIR:-/tmp}/devbox-declared.XXXXXX")" ||
     die 'could not stage devbox desired inputs'
   chmod 0700 "$devbox_declared_stage" || die 'could not secure devbox desired inputs'
+  mkdir "$devbox_declared_stage/scripts" &&
+    cp -p "$base_dir/scripts/provision-codex-receiver" "$devbox_declared_stage/scripts/" ||
+    die 'could not stage the receiver provisioner'
   cp -Rp "$base_dir/ansible" "$devbox_declared_stage/ansible" ||
     die 'could not stage devbox Ansible inputs'
   cp -Rp "$base_dir/assets" "$devbox_declared_stage/assets" ||
