@@ -44,6 +44,33 @@ alias codex='codex --yolo'
 alias codex-work='codex-work --yolo'
 alias codex-work2='codex-work2 --yolo'
 
+_devbox_profile_wait_arm() {
+  export SKID_NATIVE_WAIT_NONCE="$1" SKID_NATIVE_WAIT_PARENT="$$"
+}
+
+_devbox_profile_wait_finish() {
+  local status_code="$1" nonce="${SKID_NATIVE_WAIT_NONCE:-}"
+  unset SKID_NATIVE_WAIT_NONCE SKID_NATIVE_WAIT_PARENT
+  [[ -n $nonce && $ZSH_SUBSHELL == 0 ]] || return 0
+  local record="$HOME/.local/state/dev-server/native-waits/$$" armed child phase
+  [[ -f $record ]] || return 0
+  IFS=' ' read -r armed child phase <"$record" || return 0
+  [[ $armed == "$nonce" && $child == <1-> && $phase == running ]] || return 0
+  (umask 077
+   print -r -- "$nonce $child $status_code" >"$record.$nonce" &&
+     command mv -f -- "$record.$nonce" "$record") 2>/dev/null || :
+}
+
+# Skid startup runs inside precmd, so there is no manual preexec hook.
+# The trusted caller supplies its exact launch id and one foreground command.
+_devbox_profile_foreground() {
+  _devbox_profile_wait_arm "$1"
+  local status_code=0
+  builtin eval -- "$2" || status_code=$?
+  _devbox_profile_wait_finish "$status_code"
+  return "$status_code"
+}
+
 # Observe the status in the interactive shell that actually waits. Qualify one
 # ordinary external command; leave pipelines, lists, exec and jobs alone.
 _devbox_profile_preexec() {
@@ -62,20 +89,12 @@ _devbox_profile_preexec() {
     nonce=${(L)nonce}
   fi
   [[ $nonce =~ "^${uuid}$" ]] || return 0
-  export SKID_NATIVE_WAIT_NONCE="$nonce" SKID_NATIVE_WAIT_PARENT="$$"
+  _devbox_profile_wait_arm "$nonce"
 }
 
 _devbox_profile_precmd() {
-  local result=$? nonce=${SKID_NATIVE_WAIT_NONCE:-}
-  unset SKID_NATIVE_WAIT_NONCE SKID_NATIVE_WAIT_PARENT
-  [[ -n $nonce && $ZSH_SUBSHELL == 0 ]] || return 0
-  local record="$HOME/.local/state/dev-server/native-waits/$$" armed child phase
-  [[ -f $record ]] || return 0
-  IFS=' ' read -r armed child phase <"$record" || return 0
-  [[ $armed == "$nonce" && $child == <1-> && $phase == running ]] || return 0
-  (umask 077
-   print -r -- "$nonce $child $result" >"$record.$nonce" &&
-     command mv -f -- "$record.$nonce" "$record") 2>/dev/null || :
+  local result=$?
+  _devbox_profile_wait_finish "$result"
 }
 
 autoload -Uz add-zsh-hook
