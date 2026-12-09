@@ -541,9 +541,12 @@ publication and qualify the effective thread before cognition resumes.
 
 upstream codex owns each account daemon, discovery, packages, selection and
 updates. apply uses each `codex`, `codex-work` and `codex-work2` wrapper in
-order: native `app-server daemon start` (start/reuse), plain `update`, then
-`version`. a failed or uncertain operation stops dependent work and requires
-inspection before retry. no forced restart or `--from-cli` pin is added; cli and
+order. it starts or reuses the daemon, checks that its reported executable
+belongs to that account's dedicated daemon package, then runs plain `update`
+and `version`. if the daemon still shares the standalone cli, apply stops
+before update so it cannot replace the qualified receiver. a failed or
+uncertain operation stops dependent work and requires inspection before
+retry. no forced restart or `--from-cli` pin is added. cli and
 daemon versions may differ. upstream activation may interrupt clients; a running
 version proves neither conversation continuity nor that settings requiring a
 restart were loaded. managed sessions read native daemon status. an explicit, qualified account-wide
