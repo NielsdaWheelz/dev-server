@@ -1,0 +1,9 @@
+{
+  "repository": "https://github.com/openai/codex",
+  "revision": "2d42293d1d32079068f1e4ed8aa70fdbf146ec01",
+  "version": "0.174.0",
+  "patch": "recovery-receiver.patch",
+  "patchSha256": "cc48a164f72ad1a9113a9b60a131d4ffecc230e1da4d4d4d2f621247bd4d8efa",
+  "normalizedCargoLockSha256": "159847a9a6d4ab06688dde5111aba7bc3f10b8fa8e678b5e2ef56d690148d366",
+  "qualifiedSourceTree": "296bd48b302f2f46e3deddb393f1292d0f13d806"
+}
