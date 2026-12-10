@@ -661,7 +661,7 @@ personal_arch_configure_zram() {
 }
 
 personal_arch_configure_firewall() {
-  local assets strict desired recorded permanent runtime
+  local assets tailnet_zone strict desired recorded permanent runtime
   local changed=0
   local -a declarations
 
@@ -677,11 +677,17 @@ personal_arch_configure_firewall() {
     /etc/firewalld/policies/dev-server-docker.xml 0644
   [[ "$dev_server_install_status" == 'UP TO DATE' ]] || changed=1
   declarations=("$assets/arch-public.xml" "$assets/arch-docker-ingress.xml")
+  # workstation_select_target supplies the stock-linux flag and machine name.
+  # shellcheck disable=SC2154
   if ((workstation_stock_linux)); then
-    personal_arch_install_root_file "$assets/desktop-tailnet.xml" \
+    tailnet_zone="$assets/huawei-tailnet.xml"
+    if [[ "$workstation_target" == desktop ]]; then
+      tailnet_zone="$assets/desktop-tailnet.xml"
+    fi
+    personal_arch_install_root_file "$tailnet_zone" \
       /etc/firewalld/zones/desktop-tailnet.xml 0644
     [[ "$dev_server_install_status" == 'UP TO DATE' ]] || changed=1
-    declarations+=("$assets/desktop-tailnet.xml")
+    declarations+=("$tailnet_zone")
   fi
 
   strict="$(sudo busctl get-property org.fedoraproject.FirewallD1 \

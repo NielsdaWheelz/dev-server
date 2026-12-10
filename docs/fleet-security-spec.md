@@ -142,6 +142,9 @@ would also authorize old or newly enrolled devices.
 | macbook, arch | devbox, nexus production | tcp `22`, ordinary openssh |
 | macbook, arch | the other operator workstation | tcp `22`, ordinary openssh |
 | macbook | desktop | tcp `22`, ordinary openssh |
+| desktop | macbook, devbox | tcp `22`, ordinary openssh |
+| macbook | desktop, devbox | udp `60000–61000`, mosh |
+| desktop | macbook, devbox | udp `60000–61000`, mosh |
 | macbook, arch, devbox, desktop | macbook, arch, devbox, desktop | tcp `8443`, direct skid peer access |
 | enrolled android phone | macbook, arch, devbox, desktop | tcp `8443`, direct skid client access |
 | production | any other tailnet device | none |
@@ -158,10 +161,14 @@ under `~/.config/fleet-security/desktop/` and back them up privately.
   address family according to the table, then review and apply the full
   policy in the tailscale admin console.
 - start `macos.pf.conf` from the tracked anchor. add the tower's two
-  addresses to the `dev_server_skid` peer table. run `./workstation apply`
+  addresses to the `dev_server_skid` peer table and a desktop table.
+  permit inbound ssh and mosh from the desktop table. run `./workstation apply`
   on the mac to stage and load this private anchor. if the private file is
   missing and the installed anchor has extra skid peers, apply stops.
   restore the private source before applying again.
+- configure the desktop's ssh aliases for `niels@dev-server` and
+  `nnandal@niels-eriks-macbook-pro`. enroll the desktop's public key in
+  those accounts. verify all four routes with `uname -n` inside mosh.
 
 this is the minimum intended matrix, not executable policy. preflight must
 compare it with actual editor, terminal and automation routes. report any
