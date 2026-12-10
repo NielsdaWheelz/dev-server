@@ -121,7 +121,7 @@ arch-chroot "$target" locale-gen
 ln -sfn /usr/share/zoneinfo/America/Los_Angeles "$target/etc/localtime"
 # Install the permanent ingress rules before the installed system can start ssh.
 install -D -m 0644 "$repo/assets/security/arch-public.xml" "$target/etc/firewalld/zones/public.xml"
-install -D -m 0644 "$repo/assets/security/desktop-tailnet.xml" "$target/etc/firewalld/zones/desktop-tailnet.xml"
+install -D -m 0644 "$repo/assets/security/${install_host}-tailnet.xml" "$target/etc/firewalld/zones/desktop-tailnet.xml"
 install -D -m 0644 "$repo/assets/security/workstation-sshd.conf" "$target/etc/ssh/sshd_config.d/00-dev-server.conf"
 install -D -m 0644 "$repo/assets/security/sshd-firewall.conf" "$target/etc/systemd/system/sshd.service.d/10-firewall.conf"
 arch-chroot "$target" firewall-offline-cmd --check-config

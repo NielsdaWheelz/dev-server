@@ -54,6 +54,19 @@
       "ip": [
         "tcp:8443"
       ]
+    },
+    {
+      "src": [
+        "macbook",
+        "macbook-v6"
+      ],
+      "dst": [
+        "devbox",
+        "devbox-v6"
+      ],
+      "ip": [
+        "udp:60000-61000"
+      ]
     }
   ],
   "ssh": [
@@ -335,7 +348,25 @@
       "deny": [
         "arch:22",
         "devbox:8443",
-        "tag:nexus-prod:22"
+        "tag:nexus-prod:22",
+        "devbox:59999",
+        "devbox:61001"
+      ],
+      "accept": [
+        "devbox:60000",
+        "devbox:61000"
+      ]
+    },
+    {
+      "src": "macbook-v6",
+      "proto": "udp",
+      "accept": [
+        "devbox-v6:60000",
+        "devbox-v6:61000"
+      ],
+      "deny": [
+        "devbox-v6:59999",
+        "devbox-v6:61001"
       ]
     }
   ]
