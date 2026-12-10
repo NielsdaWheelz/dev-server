@@ -2,27 +2,27 @@ version: 1
 terminal: ghostty
 profiles:
   - name: personal
-    label: "Codex · Personal"
+    label: personal
     command: codex
     provider: codex
     home: ~/.codex
   - name: work
-    label: "Codex · Work"
+    label: work
     command: codex-work
     provider: codex
     home: ~/.codex-work
   - name: work2
-    label: "Codex · Work 2"
+    label: work 2
     command: codex-work2
     provider: codex
     home: ~/.codex-work2
   - name: claude-work
-    label: "Claude · Work"
+    label: work
     command: claude-work
     provider: claude
     home: ~/.claude-work
   - name: claude-work2
-    label: "Claude · Work 2"
+    label: work 2
     command: claude-work2
     provider: claude
     home: ~/.claude-work2
