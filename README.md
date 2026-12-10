@@ -450,7 +450,9 @@ dev-server writes no roster or generated runtime config.
    [policy and firewall steps](docs/fleet-security-spec.md#tailnet-policy).
 2. authorize the mac operator's ssh public key on the tower. compare
    `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` at the tower with the
-   fingerprint shown on the first connection from the mac.
+   fingerprint shown on the first connection from the mac. enroll the
+   tower's outbound key and verify all four sessions from the mac with
+   `scripts/verify-mosh`. [mosh enrollment and recovery](docs/desktop-mosh.md)
 3. confirm the installed jarvis session client accepts the `desktop` machine.
    run `skid connect` on the mac and enter its private invitation with
    `skid join --name desktop` on the tower. run `skid connect` on the tower

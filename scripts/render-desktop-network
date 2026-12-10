@@ -1,0 +1,108 @@
+#!/usr/bin/env python3
+"""render the enrolled tailnet policy and mac firewall into a new directory."""
+
+import argparse
+import ipaddress
+import json
+from pathlib import Path
+import re
+import tempfile
+
+
+SECURITY = Path(__file__).resolve().parents[1] / "assets/security"
+
+
+def pair(name):
+    return [name, f"{name}-v6"]
+
+
+def render(hosts):
+    policy = json.loads((SECURITY / "tailnet-policy.hujson").read_text())
+    desktop = pair("desktop")
+    if not isinstance(hosts, dict) or not all(isinstance(value, str) for value in hosts.values()):
+        raise ValueError("expected a JSON hosts map from name to address string")
+    required = set(policy["hosts"]).union(desktop)
+    missing = required.difference(hosts)
+    if missing:
+        raise ValueError(f"missing fleet address bindings: {', '.join(sorted(missing))}")
+    addresses = set()
+    for name in sorted(required):
+        ip = ipaddress.ip_address(hosts[name])
+        network = "fd7a:115c:a1e0::/48" if name.endswith("-v6") else "100.64.0.0/10"
+        if "%" in hosts[name] or ip not in ipaddress.ip_network(network) or ip in addresses:
+            raise ValueError(f"{name} needs a distinct tailnet address in {network}")
+        addresses.add(ip)
+    policy["hosts"] = hosts
+
+    def mac_grant(service):
+        matches = [g for g in policy["grants"] if "macbook" in g["src"] and g["ip"] == [service]]
+        if len(matches) != 1:
+            raise ValueError(f"expected one macbook grant for {service} in the baseline")
+        return matches[0]
+
+    for service in ("tcp:22", "udp:60000-61000"):
+        grant = mac_grant(service)
+        if set(grant["src"]) != set(pair("macbook")):
+            raise ValueError(f"desktop ingress for {service} requires a macbook-only source")
+        grant["dst"].extend(desktop)
+    skid = mac_grant("tcp:8443")
+    skid["src"].extend(desktop)
+    skid["dst"].extend(desktop)
+    policy["grants"].append({
+        "src": desktop, "dst": pair("macbook") + pair("devbox"), "ip": ["tcp:22", "udp:60000-61000"]
+    })
+
+    tests = {(t["src"], t["proto"]): t for t in policy["tests"]}
+    for family in ("", "-v6"):
+        tower = "desktop" + family
+        mac, huawei, devbox = (name + family for name in ("macbook", "arch", "devbox"))
+        tests[mac, "tcp"]["accept"].extend([f"{tower}:22", f"{tower}:8443"])
+        for peer in (huawei, devbox, "phone" + family):
+            tests[peer, "tcp"]["accept"].append(f"{tower}:8443")
+            tests[peer, "tcp"]["deny"].append(f"{tower}:22")
+        for peer in ("retired-skq" + family, "retired-desktop" + family, "tag:nexus-prod"):
+            tests[peer, "tcp"]["deny"].extend([f"{tower}:22", f"{tower}:8443"])
+        policy["tests"].append({
+            "src": tower, "proto": "tcp",
+            "accept": [f"{mac}:8443", f"{huawei}:8443", f"{devbox}:8443", f"{mac}:22", f"{devbox}:22"],
+            "deny": [f"{huawei}:22", "tag:nexus-prod:22", "tag:nexus-prod:8443"],
+        })
+        outbound = {"src": tower, "proto": "udp", "accept": [], "deny": []}
+        for result, ports in (("accept", (60000, 61000)), ("deny", (59999, 61001))):
+            tests[mac, "udp"][result].extend(f"{tower}:{port}" for port in ports)
+            outbound[result].extend(f"{dest}:{port}" for dest in (mac, devbox) for port in ports)
+        policy["tests"].append(outbound)
+
+    anchor = (SECURITY / "macos.pf.conf").read_text()
+    tables = {"local": pair("macbook"), "operators": pair("arch"), "desktop": desktop, "skid": skid["src"]}
+    for table, members in tables.items():
+        prefix = f"table <dev_server_{table}> const"
+        values = ", ".join(hosts[name] for name in members)
+        anchor, count = re.subn(rf"^{prefix} \{{[^}}\n]*\}}$", f"{prefix} {{ {values} }}", anchor, flags=re.M)
+        if count != 1:
+            raise ValueError(f"expected one {table} table in the mac firewall")
+    return {"tailnet-policy.hujson": json.dumps(policy, indent=2) + "\n", "macos.pf.conf": anchor}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("hosts", type=Path, help="json hosts map with the current fleet ipv4 and ipv6 bindings")
+    parser.add_argument("output", type=Path, help="new directory for review")
+    args = parser.parse_args()
+    try:
+        files = render(json.loads(args.hosts.read_text()))
+        if args.output.exists():
+            parser.error("choose a new output directory")
+        with tempfile.TemporaryDirectory(dir=args.output.parent) as tmp:
+            stage = Path(tmp) / "desktop"
+            stage.mkdir(mode=0o700)
+            for name, contents in files.items():
+                (stage / name).write_text(contents)
+                (stage / name).chmod(0o600)
+            stage.rename(args.output)
+    except (OSError, TypeError, KeyError, ValueError) as exc:
+        parser.exit(1, f"{parser.prog}: {exc}\n")
+
+
+if __name__ == "__main__":
+    main()

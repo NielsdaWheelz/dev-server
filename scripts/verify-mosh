@@ -1,0 +1,55 @@
+#!/usr/bin/expect -f
+# read uname over each mosh terminal, then let the remote command exit.
+if {$argv eq {--help} || $argv eq {-h}} {
+    puts {usage: scripts/verify-mosh (from macbook)}
+    exit 0
+}
+if {$argc || [exec uname -s] ne "Darwin"} {
+    puts stderr {usage: scripts/verify-mosh (from macbook)}
+    exit 64
+}
+
+set timeout 35
+# mosh needs a terminal size even when this check starts from a pipe.
+set stty_init {rows 32 columns 120}
+log_user 0
+set env(TERM) xterm-256color
+set env(LC_ALL) en_US.UTF-8
+set ssh {ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ControlPath=none -o ForwardAgent=no -o ConnectTimeout=7}
+set probe {printf "mosh-host<%s>\n" "$(uname -n)"; IFS= read -r -t 45 reply}
+set mac [exec uname -n]
+set failed 0
+foreach {source dest expected} [list macbook dev-server dev-server macbook desktop desktop \
+                                     desktop dev-server dev-server desktop macbook $mac] {
+    if {$source eq "desktop"} {
+        spawn -noecho {*}$ssh -tt desktop \
+            "env LC_ALL=en_US.UTF-8 mosh --ssh='$ssh' -- $dest bash -c '$probe'"
+    } else {
+        spawn -noecho mosh --ssh=$ssh -- $dest bash -c $probe
+    }
+
+    set observed {}
+    expect {
+        -re {mosh-host<([^<>[:space:]]+)>} {
+            set observed $expect_out(1,string)
+            send -- "\r"
+            exp_continue -continue_timer
+        }
+        timeout {
+            puts stderr "$source -> $dest timed out"
+            catch {close}
+            wait -nowait
+            set failed 1
+            continue
+        }
+        eof {}
+    }
+    set status [wait]
+    if {$observed eq $expected && [lrange $status 2 end] eq {0 0}} {
+        puts "$source -> $dest  $observed"
+    } else {
+        puts stderr "$source -> $dest failed (expected '$expected', received '$observed', status [lrange $status 2 end])"
+        set failed 1
+    }
+}
+exit $failed

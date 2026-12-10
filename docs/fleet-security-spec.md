@@ -25,8 +25,9 @@ nexus retains its own [deployment contract](../../nexus-web/deployment.md).
 
 ## current activation status
 
-macbook status updated 2026-10-27 utc after boot and sleep/wake qualification.
-these are live activation results, distinct from the historical baseline below.
+the table records the 2026-10-27 activation after boot and sleep/wake qualification.
+the enrolled desktop's 2026-12-10 rollout subsequently verified all four mosh routes.
+[current mosh enrollment and results](desktop-mosh.md)
 
 | target | established | still pending |
 |---|---|---|
@@ -156,19 +157,10 @@ the tracked [tailscale policy](../assets/security/tailnet-policy.hujson) and
 before desktop enrollment. keep the two full policies for an enrolled tower
 under `~/.config/fleet-security/desktop/` and back them up privately.
 
-- start `tailnet-policy.hujson` from the tracked policy. add both tower
-  addresses as hosts, extend the grants and allow/deny tests for each
-  address family according to the table, then review and apply the full
-  policy in the tailscale admin console.
-- start `macos.pf.conf` from the tracked anchor. add the tower's two
-  addresses to the `dev_server_skid` peer table and a desktop table.
-  permit inbound ssh and mosh from the desktop table. run `./workstation apply`
-  on the mac to stage and load this private anchor. if the private file is
-  missing and the installed anchor has extra skid peers, apply stops.
-  restore the private source before applying again.
-- configure the desktop's ssh aliases for `niels@dev-server` and
-  `nnandal@niels-eriks-macbook-pro`. enroll the desktop's public key in
-  those accounts. verify all four routes with `uname -n` inside mosh.
+use the [desktop enrollment procedure](desktop-mosh.md) to render both files,
+publish the policy, activate pf and check the four routes. the baseline pf
+desktop table is empty until enrollment. if the private anchor is missing
+and the installed anchor has extra skid peers, workstation apply stops.
 
 this is the minimum intended matrix, not executable policy. preflight must
 compare it with actual editor, terminal and automation routes. report any
