@@ -1,0 +1,8 @@
+[Unit]
+Description=Desktop swap on the internal drive
+
+[Swap]
+What=/var/lib/workstation/swapfile
+
+[Install]
+WantedBy=swap.target

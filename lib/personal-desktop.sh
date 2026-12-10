@@ -21,8 +21,51 @@ personal_desktop_prepare_packages() {
   fi
 }
 
+personal_desktop_memory() {
+  local assets units swap_unit scope unit created source opts
+  assets="$(personal_arch_asset systemd/desktop-memory)"
+  units="$(dev_server_home)/.config/systemd/user"
+  swap_unit=var-lib-workstation-swapfile.swap
+
+  source="$(findmnt -n --types ext4 --target /var/lib --output SOURCE)" || die 'desktop memory storage requires ext4 on the internal nvme'
+  [[ "$source" == /dev/nvme* ]] || die 'desktop memory storage requires the internal nvme'
+  ensure_directory_as_root /var/lib/workstation 0700
+  created="$(sudo flock /run/lock/dev-server-desktop-swap bash "$assets/prepare-swap")" || die 'could not prepare desktop swap'
+  if [[ "$created" == created ]]; then render_result INSTALLED /var/lib/workstation/swapfile; fi
+  personal_arch_install_root_file "$assets/$swap_unit" "/etc/systemd/system/$swap_unit" 0644
+
+  ensure_directory_as_root /etc/systemd/system/tmp.mount.d 0755
+  personal_arch_install_root_file "$assets/workstation-tmp.service" /etc/systemd/system/workstation-tmp.service 0644
+  personal_arch_install_root_file "$assets/tmp.mount.conf" /etc/systemd/system/tmp.mount.d/50-workstation.conf 0644
+  if ! systemctl is-enabled --quiet "$swap_unit"; then
+    sudo systemctl --no-reload enable "$swap_unit"
+    render_result CHANGED "$swap_unit" 'enabled at boot'
+  fi
+  sudo systemctl daemon-reload
+  if ! systemctl is-active --quiet "$swap_unit"; then
+    sudo systemctl start "$swap_unit"
+    render_result STARTED "$swap_unit"
+  fi
+  opts="$(findmnt -n --target /tmp --output OPTIONS)"
+  if [[ "$(findmnt -n --target /tmp --output FSROOT)" != /var/lib/workstation/tmp || ",$opts," != *,nosuid,* || ",$opts," != *,nodev,* ]]; then
+    # shellcheck disable=SC2034 # workstation_report_deferrals reads this flag.
+    personal_arch_reboot_deferred=1
+  fi
+
+  mkdir -p "$units"
+  for unit in skid-work.slice skid-work-auto.slice; do
+    install_managed_file "$assets/$unit" "$units/$unit" 0644 "$unit"
+  done
+  for scope in skid-shell skid-managed; do
+    ensure_directory "$units/$scope-.scope.d" 0755
+    install_managed_file "$assets/$scope.conf" "$units/$scope-.scope.d/50-desktop-memory.conf" 0644 "$scope memory"
+  done
+  systemctl --user daemon-reload
+}
+
 personal_desktop_apply() {
   local home config_dir audio_mutations
+  personal_desktop_memory
   home="$(dev_server_home)"
   for config_dir in alsa-card-profile alsa-card-profile/profile-sets wireplumber wireplumber/wireplumber.conf.d; do
     ensure_directory "$home/.config/$config_dir" 0755
