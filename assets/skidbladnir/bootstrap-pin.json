@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
-  "sourceSha": "08357293575011799eec9d91191f3822c5a0fcc8",
+  "sourceSha": "8a3b974441319119948c1fd291348a7f44be565f",
   "installerSha256": "4f737494210f07b4bd5b5d24ab2daf6d91bfba763eb829e80e5b526a4bad027f",
   "release": {
-    "version": "v0.41.2",
-    "sourceSha": "08357293575011799eec9d91191f3822c5a0fcc8"
+    "version": "v0.41.3",
+    "sourceSha": "8a3b974441319119948c1fd291348a7f44be565f"
   }
 }
