@@ -75,8 +75,11 @@ when no deferral remains.
 
 `assets/security/tailnet-policy.hujson` supplies the baseline device/port
 grants and native tests. the enrolled desktop's evaluated policy lives in
-`~/.config/fleet-security/desktop/tailnet-policy.hujson`. the administrator
-activates the chosen policy in tailscale. devbox retains operator ssh and its declared private skid/memory
+`~/.config/fleet-security/desktop/tailnet-policy.hujson`.
+[`scripts/render-desktop-network`](scripts/render-desktop-network) reconstructs
+that policy and the mac pf anchor from the private host bindings. the administrator
+activates the chosen policy in tailscale. [desktop enrollment and verification](docs/desktop-mosh.md).
+devbox retains operator ssh and its declared private skid/memory
 routes; co-located nexus publishes neither api nor database host ports. skid
 retains its direct computer mesh and phone access on 8443.
 the two retired computers receive no grants and their membership is revoked.

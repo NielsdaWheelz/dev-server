@@ -46,7 +46,7 @@ before the desktop packages or the tmux version check.
 1. after console tailnet sign-in, retire the old device if this is a replacement.
    use the new device's actual ipv4 and ipv6 addresses in the existing private
    tailnet policy and mac firewall anchor. apply and verify the policies. retain
-   other devices and grants. [network policies](fleet-security-spec.md#tailnet-policy)
+   other devices and grants. [restore the network and desktop ssh identity](desktop-mosh.md)
 2. point the mac's ssh alias at the enrolled replacement, using the operator's
    key and the `nnandal` account. check `ssh -G desktop` for its hostname,
    host key alias and known-hosts file. if it still pins the retired device,
