@@ -11,6 +11,10 @@ ran, a third waited, and a direct shell started immediately. the third ran
 after one finished. an isolated linux boot verified the disk-backed `/tmp`
 and its cleanup across two boots. the desktop still uses its current mount.
 
+the signed skid v0.41.4 update preserved tmux and the processes in all 13
+then-open panes. a newly opened terminal reported the expected 5 gib pressure
+threshold and 6 gib ceiling directly from the kernel. it closed cleanly.
+
 after the next planned desktop boot, check that `swapon --show` lists the
 workstation swapfile and `findmnt -T /tmp` shows the internal drive. run the
 focused apply again. across an ordinary overlapping emulator and review, check

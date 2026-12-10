@@ -60,6 +60,9 @@ personal_desktop_memory() {
     ensure_directory "$units/$scope-.scope.d" 0755
     install_managed_file "$assets/$scope.conf" "$units/$scope-.scope.d/50-desktop-memory.conf" 0644 "$scope memory"
   done
+  # The user manager owns queued workers. Older gateways start workers as scopes.
+  ensure_directory "$units/skid-managed-.service.d" 0755
+  install_managed_file "$assets/skid-managed-service.conf" "$units/skid-managed-.service.d/50-desktop-memory.conf" 0644 'managed worker memory'
   systemctl --user daemon-reload
 }
 
