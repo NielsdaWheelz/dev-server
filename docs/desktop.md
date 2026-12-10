@@ -9,7 +9,8 @@ the skid budgets. exit 2 means a reboot is pending if `/tmp` is still in ram.
 
 new skid shells and workers share a 12 gib memory pressure threshold and a
 16 gib ceiling. each gets a 5 gib threshold and a 6 gib ceiling. two automatic
-workloads may run at once. further automatic starts wait until one finishes.
+workloads may run at once. an idle automatic session holds its slot until it
+closes. further automatic starts wait for a slot.
 direct launches share the memory budget and can start while those slots are full.
 existing terminals acquire the limits when reopened.
 
