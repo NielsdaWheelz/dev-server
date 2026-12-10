@@ -116,8 +116,10 @@ pacstrap -K "$target" "${packages[@]}"
 genfstab -U "$target" >"$target/etc/fstab"
 printf '%s\n' "$install_host" >"$target/etc/hostname"
 printf '%s\n' 'LANG=en_US.UTF-8' >"$target/etc/locale.conf"
-sed -i 's/^#en_US.UTF-8 UTF-8$/en_US.UTF-8 UTF-8/' "$target/etc/locale.gen"
+sed -i -E 's/^#[[:blank:]]*(en_US\.UTF-8[[:blank:]]+UTF-8)[[:blank:]]*$/\1/' "$target/etc/locale.gen"
 arch-chroot "$target" locale-gen
+[[ "$(arch-chroot "$target" env LC_ALL=en_US.UTF-8 locale charmap)" == UTF-8 ]] ||
+  die 'the installed system could not load en_US.UTF-8'
 ln -sfn /usr/share/zoneinfo/America/Los_Angeles "$target/etc/localtime"
 # Install the permanent ingress rules before the installed system can start ssh.
 install -D -m 0644 "$repo/assets/security/arch-public.xml" "$target/etc/firewalld/zones/public.xml"
