@@ -226,14 +226,14 @@ index 64fc0bb..f32d577 100644
  
  	if (wlp != NULL)
 diff --git a/configure.ac b/configure.ac
-index 9b325bc..6ad39c5 100644
+index 9b325bc..56c4da9 100644
 --- a/configure.ac
 +++ b/configure.ac
 @@ -1,6 +1,6 @@
  # configure.ac
  
 -AC_INIT([tmux], 3.8)
-+AC_INIT([tmux], 3.8-skid4)
++AC_INIT([tmux], 3.8-skid5)
  AC_PREREQ([2.60])
  
  AC_CONFIG_AUX_DIR(etc)
@@ -1788,7 +1788,7 @@ index d7bc6b2..5c36d68 100644
  	ttyctx.data.size = len;
  
 diff --git a/server-client.c b/server-client.c
-index 9508809..dbc9992 100644
+index 9508809..b343c2f 100644
 --- a/server-client.c
 +++ b/server-client.c
 @@ -33,7 +33,6 @@ static void	server_client_free(int, short, void *);
@@ -1920,7 +1920,44 @@ index 9508809..dbc9992 100644
  		    wp != w->active &&
  		    options_get_number(s->options, "focus-follows-mouse")) {
  			window_redraw_active_switch(w, wp);
-@@ -1459,6 +1502,13 @@ server_client_key_callback(struct cmdq_item *item, void *data)
+@@ -1337,6 +1380,28 @@ server_client_is_bracket_paste(struct client *c, key_code key)
+ 	return !!(c->flags & CLIENT_BRACKETPASTING);
+ }
+ 
++/* A click moves the keys, but must not move a held Enter to another pane. */
++static int
++server_client_capture_enter(struct client *c, struct window_pane *wp,
++    key_code key, uint64_t now)
++{
++	if (KEYC_IS_MOUSE(key) || KEYC_IS_PASTE(key) ||
++	    key == KEYC_FOCUS_IN || key == KEYC_FOCUS_OUT || (key & KEYC_SENT))
++		return (0);
++	if ((key & ~(KEYC_MASK_FLAGS|KEYC_SHIFT)) != C0_CR) {
++		c->capture_enter_pane = 0;
++		return (0);
++	}
++	if (wp == NULL || now == 0)
++		return (0);
++
++	/* Extended keys have no release. Use the browser's quiet gap. */
++	if (c->capture_enter_pane == 0 || now - c->capture_enter_time >= 750)
++		c->capture_enter_pane = wp->spawn_serial;
++	c->capture_enter_time = now;
++	return (c->capture_enter_pane != wp->spawn_serial);
++}
++
+ /* Is this fast enough to probably be a paste? */
+ static int
+ server_client_is_assume_paste(struct client *c)
+@@ -1449,6 +1514,7 @@ server_client_key_callback(struct cmdq_item *item, void *data)
+ 	uint64_t			 flags, prefix_delay;
+ 	struct cmd_find_state		 fs;
+ 	key_code			 key0, prefix, prefix2;
++	int				 capture;
+ 
+ 	if (ec != NULL)
+ 		c = ec;
+@@ -1459,6 +1525,13 @@ server_client_key_callback(struct cmdq_item *item, void *data)
  	/* Check the client is good to accept input. */
  	if (s == NULL || (c->flags & CLIENT_UNATTACHEDFLAGS))
  		goto out;
@@ -1934,22 +1971,30 @@ index 9508809..dbc9992 100644
  	wl = s->curw;
  
  	/* Update the activity timer. */
-@@ -1468,6 +1518,14 @@ server_client_key_callback(struct cmdq_item *item, void *data)
+@@ -1468,6 +1541,13 @@ server_client_key_callback(struct cmdq_item *item, void *data)
  		fatal("gettimeofday failed");
  	session_update_activity(s, &c->activity_time);
  
-+	if (options_get_number(s->options, "mouse-capture") &&
-+	    (~c->flags & CLIENT_READONLY)) {
-+		if (key == KEYC_MOUSE) {
-+			server_client_capture_mouse(c, m);
-+			goto out;
-+		}
++	capture = options_get_number(s->options, "mouse-capture") &&
++	    (~c->flags & CLIENT_READONLY);
++	if (capture && key == KEYC_MOUSE) {
++		server_client_capture_mouse(c, m);
++		goto out;
 +	}
 +
  	/* Check for mouse keys. */
  	m->valid = 0;
  	if (key == KEYC_MOUSE || key == KEYC_DOUBLECLICK) {
-@@ -1750,6 +1808,160 @@ server_client_handle_menu_key(struct client *c, struct key_event *event)
+@@ -1511,6 +1591,8 @@ server_client_key_callback(struct cmdq_item *item, void *data)
+ 	    (~key & KEYC_SENT) &&
+ 	    server_client_is_assume_paste(c))
+ 		goto paste_key;
++	if (capture && server_client_capture_enter(c, wp, key, event->capture_time))
++		goto out;
+ 
+ 	/* Forward keys directly if this pane is capturing all keys. */
+ 	if (wp != NULL &&
+@@ -1750,6 +1832,160 @@ server_client_handle_menu_key(struct client *c, struct key_event *event)
  	return (1);
  }
  
@@ -2110,16 +2155,21 @@ index 9508809..dbc9992 100644
  /* Handle a key event. */
  static int
  server_client_handle_key0(struct client *c, struct key_event *event,
-@@ -1775,6 +1987,8 @@ server_client_handle_key0(struct client *c, struct key_event *event,
+@@ -1775,6 +2011,13 @@ server_client_handle_key0(struct client *c, struct key_event *event,
  		server_client_report_theme(c, THEME_DARK);
  		return (0);
  	}
 +	if (c->pane_client != NULL)
 +		goto queue;
++	/* Command queue delay is not a quiet gap between key presses. */
++	if ((event->key & ~(KEYC_MASK_FLAGS|KEYC_SHIFT)) == C0_CR &&
++	    (~event->key & KEYC_SENT) && (~c->flags & CLIENT_READONLY) &&
++	    options_get_number(s->options, "mouse-capture"))
++		event->capture_time = get_timer();
  
  	/*
  	 * Key presses in overlay mode, dead panes waiting for a key, modal cancel
-@@ -1863,6 +2077,7 @@ server_client_handle_key0(struct client *c, struct key_event *event,
+@@ -1863,6 +2106,7 @@ server_client_handle_key0(struct client *c, struct key_event *event,
  	 * Add the key to the queue so it happens after any commands queued by
  	 * previous keys.
  	 */
@@ -2127,7 +2177,7 @@ index 9508809..dbc9992 100644
  	item = cmdq_get_callback(server_client_key_callback, event);
  	if (after != NULL) {
  		event->client = c;
-@@ -1918,7 +2133,19 @@ server_client_loop(void)
+@@ -1918,7 +2162,19 @@ server_client_loop(void)
  
  	/* Check clients. */
  	TAILQ_FOREACH(c, &clients, entry) {
@@ -2147,7 +2197,7 @@ index 9508809..dbc9992 100644
  		if (c->session != NULL && c->session->curw != NULL) {
  			server_client_check_modes(c);
  			server_client_check_redraw(c);
-@@ -2716,7 +2943,36 @@ server_client_dispatch(struct imsg *imsg, void *arg)
+@@ -2716,7 +2972,36 @@ server_client_dispatch(struct imsg *imsg, void *arg)
  
  		if (c->flags & CLIENT_CONTROL)
  			break;
@@ -2184,7 +2234,7 @@ index 9508809..dbc9992 100644
  		old_sx = c->tty.sx;
  		old_sy = c->tty.sy;
  		tty_resize(&c->tty);
-@@ -3035,9 +3291,10 @@ server_client_dispatch_identify(struct client *c, struct imsg *imsg)
+@@ -3035,9 +3320,10 @@ server_client_dispatch_identify(struct client *c, struct imsg *imsg)
  			tty_resize(&c->tty);
  			c->flags |= CLIENT_TERMINAL;
  		}
@@ -2298,7 +2348,7 @@ index b307484..3a02bee 100644
  .Fl l
  list the waiters for
 diff --git a/tmux.h b/tmux.h
-index b53dae8..83deb3b 100644
+index b53dae8..a41ae37 100644
 --- a/tmux.h
 +++ b/tmux.h
 @@ -38,6 +38,7 @@
@@ -2325,7 +2375,15 @@ index b53dae8..83deb3b 100644
  	int		valid;
  	int		ignore;
  
-@@ -1865,6 +1868,8 @@ struct tty_ctx {
+@@ -1720,6 +1723,7 @@ struct key_event {
+ 
+ 	char			*buf;
+ 	size_t			 len;
++	uint64_t		 capture_time;
+ };
+ 
+ /* Terminal definition. */
+@@ -1865,6 +1869,8 @@ struct tty_ctx {
  #define TTY_CTX_OVERLAY_SYNC 0x10
  #define TTY_CTX_CELL_INVALIDATE 0x20
  #define TTY_CTX_PANE_OBSCURED 0x40
@@ -2334,7 +2392,7 @@ index b53dae8..83deb3b 100644
  
  	union {
  		u_int			 n;
-@@ -2066,6 +2071,7 @@ struct cmd_entry {
+@@ -2066,6 +2072,7 @@ struct cmd_entry {
  #define CMD_CLIENT_CFLAG 0x8
  #define CMD_CLIENT_TFLAG 0x10
  #define CMD_CLIENT_CANFAIL 0x20
@@ -2342,7 +2400,7 @@ index b53dae8..83deb3b 100644
  	int		 flags;
  
  	enum cmd_retval	 (*exec)(struct cmd *, struct cmdq_item *);
-@@ -2208,7 +2214,33 @@ typedef void (*overlay_free_cb)(struct client *, void *);
+@@ -2208,7 +2215,33 @@ typedef void (*overlay_free_cb)(struct client *, void *);
  typedef void (*overlay_resize_cb)(struct client *, void *);
  
  /* Client connection. */
@@ -2376,15 +2434,17 @@ index b53dae8..83deb3b 100644
  	const char		*name;
  	struct tmuxpeer		*peer;
  	const char		*user;
-@@ -2259,6 +2291,7 @@ struct client {
+@@ -2259,6 +2292,9 @@ struct client {
  
  	struct event		 exit_timer;
  	u_int			 click_button;
 +	struct pane_mouse_press mouse_press[8];
++	uint64_t		 capture_enter_pane;
++	uint64_t		 capture_enter_time;
  	struct mouse_event	 click_event;
  
  	struct status_line	 status;
-@@ -2308,6 +2341,7 @@ struct client {
+@@ -2308,6 +2344,7 @@ struct client {
  #define CLIENT_WRITE_ACK 0x4000000000ULL
  #define CLIENT_NO_DETACH_ON_DESTROY 0x8000000000ULL
  #define CLIENT_CONTROL_DISCARD 0x10000000000ULL
@@ -2392,7 +2452,7 @@ index b53dae8..83deb3b 100644
  #define CLIENT_ALLREDRAWFLAGS		\
  	(CLIENT_REDRAWWINDOW|		\
  	 CLIENT_REDRAWSTATUS|		\
-@@ -3320,6 +3354,19 @@ void	 server_add_accept(int);
+@@ -3320,6 +3357,19 @@ void	 server_add_accept(int);
  void printflike(1, 2) server_add_message(const char *, ...);
  int	 server_create_socket(uint64_t, char **);
  
@@ -2412,7 +2472,7 @@ index b53dae8..83deb3b 100644
  /* server-client.c */
  u_int	 server_client_how_many(void);
  void	 server_client_set_overlay(struct client *, u_int, overlay_check_cb,
-@@ -3333,6 +3380,7 @@ void	 server_client_overlay_range(u_int, u_int, u_int, u_int, u_int, u_int,
+@@ -3333,6 +3383,7 @@ void	 server_client_overlay_range(u_int, u_int, u_int, u_int, u_int, u_int,
  void	 server_client_set_key_table(struct client *, const char *);
  const char *server_client_get_key_table(struct client *);
  int	 server_client_check_nested(struct client *);
@@ -2420,7 +2480,7 @@ index b53dae8..83deb3b 100644
  int	 server_client_handle_key(struct client *, struct key_event *);
  int	 server_client_handle_key_after(struct client *, struct key_event *,
  	     struct cmdq_item *, struct cmdq_item **);
-@@ -3442,6 +3490,9 @@ struct input_ctx *input_init(struct window_pane *, struct bufferevent *,
+@@ -3442,6 +3493,9 @@ struct input_ctx *input_init(struct window_pane *, struct bufferevent *,
  void	 input_free(struct input_ctx *);
  void	 input_reset(struct input_ctx *, int);
  struct evbuffer *input_pending(struct input_ctx *);
@@ -2430,7 +2490,7 @@ index b53dae8..83deb3b 100644
  void	 input_parse_pane(struct window_pane *);
  void	 input_parse_buffer(struct window_pane *, const u_char *, size_t);
  void	 input_parse_screen(struct input_ctx *, struct screen *,
-@@ -3646,7 +3697,7 @@ void	 screen_write_collect_add(struct screen_write_ctx *,
+@@ -3646,7 +3700,7 @@ void	 screen_write_collect_add(struct screen_write_ctx *,
  	     const struct grid_cell *);
  void	 screen_write_cell(struct screen_write_ctx *, const struct grid_cell *);
  void	 screen_write_setselection(struct screen_write_ctx *, const char *,
@@ -2439,7 +2499,7 @@ index b53dae8..83deb3b 100644
  void	 screen_write_rawstring(struct screen_write_ctx *, u_char *, u_int,
  	     int);
  #ifdef ENABLE_SIXEL
-@@ -3877,6 +3928,7 @@ int		 layout_cell_has_tiled_child(struct layout_cell *);
+@@ -3877,6 +3931,7 @@ int		 layout_cell_has_tiled_child(struct layout_cell *);
  int		 layout_add_horizontal_border(struct layout_cell *,
  		     struct layout_cell *, int);
  void		 layout_fix_offsets(struct window *);
@@ -2447,7 +2507,7 @@ index b53dae8..83deb3b 100644
  void		 layout_fix_panes(struct window *, struct window_pane *);
  void		 layout_resize_adjust(struct window *, struct layout_cell *,
  		     enum layout_type, int);
-@@ -4144,6 +4196,11 @@ char		*utf8_rpadcstr(const char *, u_int);
+@@ -4144,6 +4199,11 @@ char		*utf8_rpadcstr(const char *, u_int);
  int		 utf8_cstrhas(const char *, const struct utf8_data *);
  
  /* osdep-*.c */
