@@ -1,0 +1,6 @@
+[Unit]
+Description=Desktop memory budget for Skid workloads
+
+[Slice]
+MemoryHigh=12G
+MemoryMax=16G

@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# shellcheck source=workstation
+source "$(dirname "$0")/../workstation"
+(($# == 0)) || die 'usage: scripts/apply-desktop-memory'
+workstation_select_target
+[[ $workstation_target == desktop ]] || die 'apply-desktop-memory must run on the owned desktop'
+workstation_prepare_arch_sudo
+personal_desktop_memory
+workstation_report_deferrals
+finish_results desktop-memory

@@ -1,5 +1,18 @@
 # desktop workstation
 
+## memory
+
+workstation apply provides 16 gib of swap on the internal nvme. it also moves
+`/tmp` to that drive on the next boot. files in `/tmp` still expire and are
+cleared at boot. `scripts/apply-desktop-memory` applies just these settings and
+the skid budgets. exit 2 means a reboot is pending if `/tmp` is still in ram.
+
+new skid shells and workers share a 12 gib memory pressure threshold and a
+16 gib ceiling. each gets a 5 gib threshold and a 6 gib ceiling. two automatic
+workloads may run at once. further automatic starts wait until one finishes.
+direct launches share the memory budget and can start while those slots are full.
+existing terminals acquire the limits when reopened.
+
 ## desktop refurbishment
 
 the november 16 plan uses one bare-metal arch installation for steam/proton

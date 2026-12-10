@@ -1,0 +1,12 @@
+[Unit]
+Description=Prepare the desktop temporary directory before mounting it
+DefaultDependencies=no
+RequiresMountsFor=/var/lib/workstation
+After=systemd-remount-fs.service
+ConditionPathIsMountPoint=!/tmp
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+StandardInputText=D /var/lib/workstation/tmp 1777 root root -
+ExecStart=/usr/bin/systemd-tmpfiles --remove --create -

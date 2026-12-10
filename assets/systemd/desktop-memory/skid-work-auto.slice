@@ -1,0 +1,5 @@
+[Unit]
+Description=Automatic Skid launches on the desktop
+
+[Slice]
+ConcurrencySoftMax=2

@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# The caller holds the workstation swapfile lock. Only the staging file may be rebuilt.
+set -euo pipefail
+umask 077
+cd /var/lib/workstation
+bytes=$((16 * 1024 * 1024 * 1024))
+if [[ -e swapfile || -L swapfile ]]; then
+  if [[ ! -L swapfile && -f swapfile && $(stat -c '%u:%g:%a:%s' swapfile) == "0:0:600:$bytes" &&
+    $(blkid -p -s TYPE -o value swapfile) == swap ]]; then
+    exit 0
+  fi
+  echo 'existing /var/lib/workstation/swapfile is not a private 16 GiB swapfile; preserving it' >&2
+  exit 1
+fi
+
+trap 'rm -f -- .swapfile.new' EXIT
+rm -f -- .swapfile.new
+mkswap --quiet --file --size "$bytes" --label desktop-swap .swapfile.new
+mv -T -- .swapfile.new swapfile
+printf '%s\n' created
