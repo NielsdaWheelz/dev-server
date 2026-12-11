@@ -238,7 +238,7 @@ index 9b325bc..32ff78b 100644
  
  AC_CONFIG_AUX_DIR(etc)
 diff --git a/format.c b/format.c
-index 26a64f9..98f9ebc 100644
+index 26a64f9..4aa8644 100644
 --- a/format.c
 +++ b/format.c
 @@ -953,6 +953,13 @@ format_cb_start_path(struct format_tree *ft)
@@ -307,15 +307,15 @@ index 26a64f9..98f9ebc 100644
  /* Callback for pane_pipe. */
  static void *
  format_cb_pane_pipe(struct format_tree *ft)
-@@ -3849,6 +3887,9 @@ static const struct format_table_entry format_table[] = {
- 	{ "pane_command_status", FORMAT_TABLE_STRING,
- 	  format_cb_pane_command_status
+@@ -3834,6 +3872,9 @@ static const struct format_table_entry format_table[] = {
+ 	{ "pane_bottom", FORMAT_TABLE_STRING,
+ 	  format_cb_pane_bottom
  	},
 +	{ "pane_codex_status", FORMAT_TABLE_STRING,
 +	  format_cb_codex_status
 +	},
- 	{ "pane_current_command", FORMAT_TABLE_STRING,
- 	  format_cb_current_command
+ 	{ "pane_command_duration", FORMAT_TABLE_STRING,
+ 	  format_cb_pane_command_duration
  	},
 @@ -3867,6 +3908,9 @@ static const struct format_table_entry format_table[] = {
  	{ "pane_dead_time", FORMAT_TABLE_TIME,
@@ -2341,7 +2341,7 @@ index 801288a..d2b963f 100644
  	child = environ_for_session(s, 0);
  	if (sc->environ != NULL)
 diff --git a/tmux.1 b/tmux.1
-index b307484..c602e4d 100644
+index b307484..41c1534 100644
 --- a/tmux.1
 +++ b/tmux.1
 @@ -6543,6 +6543,8 @@ Run when a pane enters a mode.
@@ -2353,14 +2353,14 @@ index b307484..c602e4d 100644
  .It pane\-prompt\-closed
  Run when a prompt in a pane is closed.
  .It pane\-prompt\-opened
-@@ -7432,6 +7434,7 @@ The following variables are available, where appropriate:
- .It Li "pane_command_running" Ta "" Ta "1 if an OSC 133 command is running"
- .It Li "pane_command_start_time" Ta "" Ta "Time current or most recent OSC 133 command started"
- .It Li "pane_command_status" Ta "" Ta "Exit status from most recent OSC 133 command"
+@@ -7427,6 +7429,7 @@ The following variables are available, where appropriate:
+ .It Li "pane_at_top" Ta "" Ta "1 if pane is at the top of window"
+ .It Li "pane_bg" Ta "" Ta "Pane background colour"
+ .It Li "pane_bottom" Ta "" Ta "Bottom of pane"
 +.It Li "pane_codex_status" Ta "" Ta "Foreground Codex main and startup dialog status, comma separated"
- .It Li "pane_current_command" Ta "" Ta "Current command if available"
- .It Li "pane_current_path" Ta "" Ta "Current path if available"
- .It Li "pane_dead" Ta "" Ta "1 if pane is dead"
+ .It Li "pane_command_duration" Ta "" Ta "Current or most recent OSC 133 command duration in seconds"
+ .It Li "pane_command_end_time" Ta "" Ta "Time most recent OSC 133 command ended"
+ .It Li "pane_command_running" Ta "" Ta "1 if an OSC 133 command is running"
 @@ -7456,6 +7459,7 @@ The following variables are available, where appropriate:
  .It Li "pane_marked_set" Ta "" Ta "1 if a marked pane is set"
  .It Li "pane_modal_flag" Ta "" Ta "1 if pane is modal"
