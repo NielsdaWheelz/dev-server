@@ -226,19 +226,19 @@ index 64fc0bb..f32d577 100644
  
  	if (wlp != NULL)
 diff --git a/configure.ac b/configure.ac
-index 9b325bc..56c4da9 100644
+index 9b325bc..32ff78b 100644
 --- a/configure.ac
 +++ b/configure.ac
 @@ -1,6 +1,6 @@
  # configure.ac
  
 -AC_INIT([tmux], 3.8)
-+AC_INIT([tmux], 3.8-skid5)
++AC_INIT([tmux], 3.8-skid6)
  AC_PREREQ([2.60])
  
  AC_CONFIG_AUX_DIR(etc)
 diff --git a/format.c b/format.c
-index 26a64f9..74a4009 100644
+index 26a64f9..98f9ebc 100644
 --- a/format.c
 +++ b/format.c
 @@ -953,6 +953,13 @@ format_cb_start_path(struct format_tree *ft)
@@ -264,7 +264,24 @@ index 26a64f9..74a4009 100644
  	cmd = osdep_get_name(wp->fd, wp->tty);
  	if (cmd == NULL || *cmd == '\0') {
  		free(cmd);
-@@ -2584,6 +2593,25 @@ format_cb_pane_pid(struct format_tree *ft)
+@@ -2563,6 +2572,16 @@ format_cb_pane_mode(struct format_tree *ft)
+ 	return (NULL);
+ }
+ 
++/* Callback for pane_mouse_presses. */
++static void *
++format_cb_pane_mouse_presses(struct format_tree *ft)
++{
++	if (ft->wp == NULL)
++		return (NULL);
++	return (format_printf("%llu",
++	    (unsigned long long)ft->wp->mouse_presses));
++}
++
+ /* Callback for pane_path. */
+ static void *
+ format_cb_pane_path(struct format_tree *ft)
+@@ -2584,6 +2603,25 @@ format_cb_pane_pid(struct format_tree *ft)
  	return (NULL);
  }
  
@@ -290,7 +307,7 @@ index 26a64f9..74a4009 100644
  /* Callback for pane_pipe. */
  static void *
  format_cb_pane_pipe(struct format_tree *ft)
-@@ -3849,6 +3877,9 @@ static const struct format_table_entry format_table[] = {
+@@ -3849,6 +3887,9 @@ static const struct format_table_entry format_table[] = {
  	{ "pane_command_status", FORMAT_TABLE_STRING,
  	  format_cb_pane_command_status
  	},
@@ -300,7 +317,7 @@ index 26a64f9..74a4009 100644
  	{ "pane_current_command", FORMAT_TABLE_STRING,
  	  format_cb_current_command
  	},
-@@ -3867,6 +3898,9 @@ static const struct format_table_entry format_table[] = {
+@@ -3867,6 +3908,9 @@ static const struct format_table_entry format_table[] = {
  	{ "pane_dead_time", FORMAT_TABLE_TIME,
  	  format_cb_pane_dead_time
  	},
@@ -310,7 +327,17 @@ index 26a64f9..74a4009 100644
  	{ "pane_fg", FORMAT_TABLE_STRING,
  	  format_cb_pane_fg
  	},
-@@ -3951,6 +3985,9 @@ static const struct format_table_entry format_table[] = {
+@@ -3921,6 +3965,9 @@ static const struct format_table_entry format_table[] = {
+ 	{ "pane_mode", FORMAT_TABLE_STRING,
+ 	  format_cb_pane_mode
+ 	},
++	{ "pane_mouse_presses", FORMAT_TABLE_STRING,
++	  format_cb_pane_mouse_presses
++	},
+ 	{ "pane_output_generation", FORMAT_TABLE_STRING,
+ 	  format_cb_pane_output_generation
+ 	},
+@@ -3951,6 +3998,9 @@ static const struct format_table_entry format_table[] = {
  	{ "pane_search_string", FORMAT_TABLE_STRING,
  	  format_cb_pane_search_string
  	},
@@ -1040,7 +1067,7 @@ index 74c3c29..ca90623 100644
  void
  layout_resize_pane_to(struct window_pane *wp, enum layout_type type,
 diff --git a/options-table.c b/options-table.c
-index c7b1671..931a6ea 100644
+index c7b1671..2ac8751 100644
 --- a/options-table.c
 +++ b/options-table.c
 @@ -948,6 +948,15 @@ const struct options_table_entry options_table[] = {
@@ -1059,8 +1086,12 @@ index c7b1671..931a6ea 100644
  	{ .name = "prefix",
  	  .type = OPTIONS_TABLE_KEY,
  	  .scope = OPTIONS_TABLE_SESSION,
-@@ -2024,6 +2033,8 @@ const struct options_table_entry options_table[] = {
+@@ -2022,8 +2031,12 @@ const struct options_table_entry options_table[] = {
+ 	    "Run when a pane enters a mode."),
+ 	OPTIONS_TABLE_PANE_HOOK("pane-mode-exited", "",
  	    "Run when a pane exits a mode."),
++	OPTIONS_TABLE_PANE_HOOK("pane-mouse-press", "",
++	    "Run on a captured press that selects or hits this active pane."),
  	OPTIONS_TABLE_PANE_HOOK("pane-moved", "",
  	    "Run when a pane is moved to another window."),
 +	OPTIONS_TABLE_PANE_HOOK("pane-program-status", "",
@@ -1788,7 +1819,7 @@ index d7bc6b2..5c36d68 100644
  	ttyctx.data.size = len;
  
 diff --git a/server-client.c b/server-client.c
-index 9508809..b343c2f 100644
+index 9508809..0dff77c 100644
 --- a/server-client.c
 +++ b/server-client.c
 @@ -33,7 +33,6 @@ static void	server_client_free(int, short, void *);
@@ -1994,7 +2025,7 @@ index 9508809..b343c2f 100644
  
  	/* Forward keys directly if this pane is capturing all keys. */
  	if (wp != NULL &&
-@@ -1750,6 +1832,160 @@ server_client_handle_menu_key(struct client *c, struct key_event *event)
+@@ -1750,6 +1832,164 @@ server_client_handle_menu_key(struct client *c, struct key_event *event)
  	return (1);
  }
  
@@ -2099,6 +2130,10 @@ index 9508809..b343c2f 100644
 +		if (hit == NULL)
 +			return;
 +		window_set_active_pane(w, hit, 1);
++		if (w->active == hit) {
++			hit->mouse_presses++;
++			events_fire_pane("pane-mouse-press", hit);
++		}
 +		if (hit->flags & PANE_INPUTOFF || window_pane_exited(hit) ||
 +		    (hit->screen->mode & ALL_MOUSE_MODES) == 0)
 +			return;
@@ -2155,7 +2190,7 @@ index 9508809..b343c2f 100644
  /* Handle a key event. */
  static int
  server_client_handle_key0(struct client *c, struct key_event *event,
-@@ -1775,6 +2011,13 @@ server_client_handle_key0(struct client *c, struct key_event *event,
+@@ -1775,6 +2015,13 @@ server_client_handle_key0(struct client *c, struct key_event *event,
  		server_client_report_theme(c, THEME_DARK);
  		return (0);
  	}
@@ -2169,7 +2204,7 @@ index 9508809..b343c2f 100644
  
  	/*
  	 * Key presses in overlay mode, dead panes waiting for a key, modal cancel
-@@ -1863,6 +2106,7 @@ server_client_handle_key0(struct client *c, struct key_event *event,
+@@ -1863,6 +2110,7 @@ server_client_handle_key0(struct client *c, struct key_event *event,
  	 * Add the key to the queue so it happens after any commands queued by
  	 * previous keys.
  	 */
@@ -2177,7 +2212,7 @@ index 9508809..b343c2f 100644
  	item = cmdq_get_callback(server_client_key_callback, event);
  	if (after != NULL) {
  		event->client = c;
-@@ -1918,7 +2162,19 @@ server_client_loop(void)
+@@ -1918,7 +2166,19 @@ server_client_loop(void)
  
  	/* Check clients. */
  	TAILQ_FOREACH(c, &clients, entry) {
@@ -2197,7 +2232,7 @@ index 9508809..b343c2f 100644
  		if (c->session != NULL && c->session->curw != NULL) {
  			server_client_check_modes(c);
  			server_client_check_redraw(c);
-@@ -2716,7 +2972,36 @@ server_client_dispatch(struct imsg *imsg, void *arg)
+@@ -2716,7 +2976,36 @@ server_client_dispatch(struct imsg *imsg, void *arg)
  
  		if (c->flags & CLIENT_CONTROL)
  			break;
@@ -2234,7 +2269,7 @@ index 9508809..b343c2f 100644
  		old_sx = c->tty.sx;
  		old_sy = c->tty.sy;
  		tty_resize(&c->tty);
-@@ -3035,9 +3320,10 @@ server_client_dispatch_identify(struct client *c, struct imsg *imsg)
+@@ -3035,9 +3324,10 @@ server_client_dispatch_identify(struct client *c, struct imsg *imsg)
  			tty_resize(&c->tty);
  			c->flags |= CLIENT_TERMINAL;
  		}
@@ -2306,7 +2341,7 @@ index 801288a..d2b963f 100644
  	child = environ_for_session(s, 0);
  	if (sc->environ != NULL)
 diff --git a/tmux.1 b/tmux.1
-index b307484..3a02bee 100644
+index b307484..c602e4d 100644
 --- a/tmux.1
 +++ b/tmux.1
 @@ -6543,6 +6543,8 @@ Run when a pane enters a mode.
@@ -2326,7 +2361,15 @@ index b307484..3a02bee 100644
  .It Li "pane_current_command" Ta "" Ta "Current command if available"
  .It Li "pane_current_path" Ta "" Ta "Current path if available"
  .It Li "pane_dead" Ta "" Ta "1 if pane is dead"
-@@ -8848,7 +8851,7 @@ or the current pane if omitted) after the command finishes.
+@@ -7456,6 +7459,7 @@ The following variables are available, where appropriate:
+ .It Li "pane_marked_set" Ta "" Ta "1 if a marked pane is set"
+ .It Li "pane_modal_flag" Ta "" Ta "1 if pane is modal"
+ .It Li "pane_mode" Ta "" Ta "Name of pane mode, if any"
++.It Li "pane_mouse_presses" Ta "" Ta "Mouse-capture presses that selected or hit this active pane"
+ .It Li "pane_output_generation" Ta "" Ta "Generation incremented when pane output is processed"
+ .It Li "pane_path" Ta "" Ta "Path of pane (can be set by application)"
+ .It Li "pane_pid" Ta "" Ta "PID of first process in pane"
+@@ -8848,7 +8852,7 @@ or the current pane if omitted) after the command finishes.
  If the command fails, the exit status is also displayed.
  .Tg wait
  .It Xo Ic wait\-for
@@ -2335,7 +2378,7 @@ index b307484..3a02bee 100644
  .Op Fl F Ar format
  .Op Fl w Ar waiter
  .Ar name
-@@ -8888,6 +8891,11 @@ If
+@@ -8888,6 +8892,11 @@ If
  is given, event payload keys are printed (whether or not
  .Ar format
  is true).
@@ -2348,7 +2391,7 @@ index b307484..3a02bee 100644
  .Fl l
  list the waiters for
 diff --git a/tmux.h b/tmux.h
-index b53dae8..a41ae37 100644
+index b53dae8..406b3b2 100644
 --- a/tmux.h
 +++ b/tmux.h
 @@ -38,6 +38,7 @@
@@ -2359,15 +2402,16 @@ index b53dae8..a41ae37 100644
  struct args;
  struct args_command_state;
  struct client;
-@@ -1302,6 +1303,7 @@ struct visible_ranges {
+@@ -1302,6 +1303,8 @@ struct visible_ranges {
  
  /* Child window structure. */
  struct window_pane {
 +	uint64_t	 spawn_serial;
++	uint64_t	 mouse_presses;
  	u_int		 id;
  	int		 references;
  	u_int		 active_point;
-@@ -1684,6 +1686,7 @@ RB_HEAD(sessions, session);
+@@ -1684,6 +1687,7 @@ RB_HEAD(sessions, session);
  
  /* Mouse input. */
  struct mouse_event {
@@ -2375,7 +2419,7 @@ index b53dae8..a41ae37 100644
  	int		valid;
  	int		ignore;
  
-@@ -1720,6 +1723,7 @@ struct key_event {
+@@ -1720,6 +1724,7 @@ struct key_event {
  
  	char			*buf;
  	size_t			 len;
@@ -2383,7 +2427,7 @@ index b53dae8..a41ae37 100644
  };
  
  /* Terminal definition. */
-@@ -1865,6 +1869,8 @@ struct tty_ctx {
+@@ -1865,6 +1870,8 @@ struct tty_ctx {
  #define TTY_CTX_OVERLAY_SYNC 0x10
  #define TTY_CTX_CELL_INVALIDATE 0x20
  #define TTY_CTX_PANE_OBSCURED 0x40
@@ -2392,7 +2436,7 @@ index b53dae8..a41ae37 100644
  
  	union {
  		u_int			 n;
-@@ -2066,6 +2072,7 @@ struct cmd_entry {
+@@ -2066,6 +2073,7 @@ struct cmd_entry {
  #define CMD_CLIENT_CFLAG 0x8
  #define CMD_CLIENT_TFLAG 0x10
  #define CMD_CLIENT_CANFAIL 0x20
@@ -2400,7 +2444,7 @@ index b53dae8..a41ae37 100644
  	int		 flags;
  
  	enum cmd_retval	 (*exec)(struct cmd *, struct cmdq_item *);
-@@ -2208,7 +2215,33 @@ typedef void (*overlay_free_cb)(struct client *, void *);
+@@ -2208,7 +2216,33 @@ typedef void (*overlay_free_cb)(struct client *, void *);
  typedef void (*overlay_resize_cb)(struct client *, void *);
  
  /* Client connection. */
@@ -2434,7 +2478,7 @@ index b53dae8..a41ae37 100644
  	const char		*name;
  	struct tmuxpeer		*peer;
  	const char		*user;
-@@ -2259,6 +2292,9 @@ struct client {
+@@ -2259,6 +2293,9 @@ struct client {
  
  	struct event		 exit_timer;
  	u_int			 click_button;
@@ -2444,7 +2488,7 @@ index b53dae8..a41ae37 100644
  	struct mouse_event	 click_event;
  
  	struct status_line	 status;
-@@ -2308,6 +2344,7 @@ struct client {
+@@ -2308,6 +2345,7 @@ struct client {
  #define CLIENT_WRITE_ACK 0x4000000000ULL
  #define CLIENT_NO_DETACH_ON_DESTROY 0x8000000000ULL
  #define CLIENT_CONTROL_DISCARD 0x10000000000ULL
@@ -2452,7 +2496,7 @@ index b53dae8..a41ae37 100644
  #define CLIENT_ALLREDRAWFLAGS		\
  	(CLIENT_REDRAWWINDOW|		\
  	 CLIENT_REDRAWSTATUS|		\
-@@ -3320,6 +3357,19 @@ void	 server_add_accept(int);
+@@ -3320,6 +3358,19 @@ void	 server_add_accept(int);
  void printflike(1, 2) server_add_message(const char *, ...);
  int	 server_create_socket(uint64_t, char **);
  
@@ -2472,7 +2516,7 @@ index b53dae8..a41ae37 100644
  /* server-client.c */
  u_int	 server_client_how_many(void);
  void	 server_client_set_overlay(struct client *, u_int, overlay_check_cb,
-@@ -3333,6 +3383,7 @@ void	 server_client_overlay_range(u_int, u_int, u_int, u_int, u_int, u_int,
+@@ -3333,6 +3384,7 @@ void	 server_client_overlay_range(u_int, u_int, u_int, u_int, u_int, u_int,
  void	 server_client_set_key_table(struct client *, const char *);
  const char *server_client_get_key_table(struct client *);
  int	 server_client_check_nested(struct client *);
@@ -2480,7 +2524,7 @@ index b53dae8..a41ae37 100644
  int	 server_client_handle_key(struct client *, struct key_event *);
  int	 server_client_handle_key_after(struct client *, struct key_event *,
  	     struct cmdq_item *, struct cmdq_item **);
-@@ -3442,6 +3493,9 @@ struct input_ctx *input_init(struct window_pane *, struct bufferevent *,
+@@ -3442,6 +3494,9 @@ struct input_ctx *input_init(struct window_pane *, struct bufferevent *,
  void	 input_free(struct input_ctx *);
  void	 input_reset(struct input_ctx *, int);
  struct evbuffer *input_pending(struct input_ctx *);
@@ -2490,7 +2534,7 @@ index b53dae8..a41ae37 100644
  void	 input_parse_pane(struct window_pane *);
  void	 input_parse_buffer(struct window_pane *, const u_char *, size_t);
  void	 input_parse_screen(struct input_ctx *, struct screen *,
-@@ -3646,7 +3700,7 @@ void	 screen_write_collect_add(struct screen_write_ctx *,
+@@ -3646,7 +3701,7 @@ void	 screen_write_collect_add(struct screen_write_ctx *,
  	     const struct grid_cell *);
  void	 screen_write_cell(struct screen_write_ctx *, const struct grid_cell *);
  void	 screen_write_setselection(struct screen_write_ctx *, const char *,
@@ -2499,7 +2543,7 @@ index b53dae8..a41ae37 100644
  void	 screen_write_rawstring(struct screen_write_ctx *, u_char *, u_int,
  	     int);
  #ifdef ENABLE_SIXEL
-@@ -3877,6 +3931,7 @@ int		 layout_cell_has_tiled_child(struct layout_cell *);
+@@ -3877,6 +3932,7 @@ int		 layout_cell_has_tiled_child(struct layout_cell *);
  int		 layout_add_horizontal_border(struct layout_cell *,
  		     struct layout_cell *, int);
  void		 layout_fix_offsets(struct window *);
@@ -2507,7 +2551,7 @@ index b53dae8..a41ae37 100644
  void		 layout_fix_panes(struct window *, struct window_pane *);
  void		 layout_resize_adjust(struct window *, struct layout_cell *,
  		     enum layout_type, int);
-@@ -4144,6 +4199,11 @@ char		*utf8_rpadcstr(const char *, u_int);
+@@ -4144,6 +4200,11 @@ char		*utf8_rpadcstr(const char *, u_int);
  int		 utf8_cstrhas(const char *, const struct utf8_data *);
  
  /* osdep-*.c */
