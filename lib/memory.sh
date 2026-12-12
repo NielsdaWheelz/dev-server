@@ -122,7 +122,6 @@ PY
     profile_status=2
   fi
   install_managed_file "$clients" "$config/clients.env" 0600 memory.profiles || return 1
-  ai_install_instructions || return 1
   launcher="$base/collector-launch"
   python3 - "$release" "$config" >"$stage/launcher" <<'PY' || return 1
 import shlex, sys

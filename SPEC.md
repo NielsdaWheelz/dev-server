@@ -176,7 +176,7 @@ more privileged consumer. interrupted activation must remain retryable.
 | change | owning consumer action |
 |---|---|
 | `tmux.config` | source a running server once; store the config-only hash in its live option |
-| `shell.config`, `ai.instructions` | future shells or agent sessions |
+| `shell.config` | future shells |
 | `claude.settings` | live claude sessions reload settings and re-run the status line |
 | `desktop.session` | defer to login or manual ghostty reload |
 | `ssh.config` | validate, then reload ssh |
@@ -301,9 +301,8 @@ resulting version and reports installation, version change or unchanged version.
 an invalid canonical command or symlink produces an `ACTION` for manual repair.
 the operator owns sign-in, migration, uninstallation and cleanup of legacy
 launchers or gemini cli. the human entry point is `~/bin/agy`; an accepted
-antigravity profile uses the same launcher. `ai_install_instructions` owns
-`~/.gemini/AGENTS.md` after checking the existing file. capture-only deployment
-uses the native `~/.gemini` state root. capture and access have separate grants.
+antigravity profile uses the same launcher. capture-only deployment uses the
+native `~/.gemini` state root. capture and access have separate grants.
 when access is enabled, the installer adds the `jarvis-memory` stdio entry
 to the account’s global mcp registry. its local relay reads the selected
 grant from the private collector bundle. disconnect removes the owned entry,
@@ -395,15 +394,22 @@ skid owns generic shell startup integration. dev-server no longer ships copied
 shell-init/terminal-context code or injects provider aliases into skid shells.
 provider settings and hooks remain personal configuration, not skid prerequisites.
 
-`assets/agent-instructions.md` supplies the six account instruction files,
-installed as mode `0600`. `assets/claude/statusline.sh` is installed as
+the private [`NielsdaWheelz/prompts` repo](https://github.com/NielsdaWheelz/prompts)
+owns personal coding prompts. its `sync` publishes `AGENTS.md` or `CLAUDE.md`
+to the codex, claude and antigravity account homes for new sessions.
+on devbox, publish native account configuration and prompt files only while
+jarvis and its contained host are stopped. atomic prompt replacement invalidates
+the contained host's file masks. restart the same-release host and verify the
+effective thread before cognition resumes.
+
+`assets/claude/statusline.sh` is installed as
 `~/bin/claude-statusline`, and all three claude account `settings.json` files carry a
 repo-owned `statusLine` key pointing at it. `cleanupPeriodDays` is globally
 36,500 days on all three claude homes, before any memory activation. this retains
 other claude application data too; disk consumption is the deliberate cost.
 every other settings
 key, authentication, history, project instructions, and skills remain user-owned.
-instruction updates affect new sessions; status line updates apply live.
+status line updates apply live.
 every host invokes `ai_install` for its declared target and installs the same
 display-only statusline command. its single row shows directory, git branch or
 detached commit, model and effort, and context use. it appends the used
@@ -519,49 +525,13 @@ production activation retain their own qualification.
 
 ### native memory orientation
 
-the common contract is jarvis's
-[`docs/universal-memory.md`, orientation lifecycle and outages](https://github.com/NielsdaWheelz/jarvis/blob/main/docs/universal-memory.md#orientation-lifecycle-and-outages).
-`assets/memory/instruction.md` is an exact checked-in snapshot of
-`universal_memory.tools.NATIVE_ORIENTATION_GUIDANCE`, including the shared
-affirmative `ORIENTATION_GUIDANCE`, with one terminal newline. the library owns
-the wording; dev-server owns its adoption and distribution. the snapshot is from
-universal-memory [`c79cf1c03fa801291f9e6dee0384c6586a98d015`](https://github.com/NielsdaWheelz/universal-memory/blob/c79cf1c03fa801291f9e6dee0384c6586a98d015/src/universal_memory/tools.py).
-updating the snapshot requires recording the immutable upstream revision and
-comparing its bytes.
-installation adds no library dependency, memory service or alternate note store.
-
-`ai_install_instructions` appends the snapshot to `assets/agent-instructions.md`
-only for accounts declared in the installed private client environment. both
-ordinary ai installation and memory configuration use this same function on
-macbook, arch, desktop and devbox. the six destinations are:
-
-| account | instruction file |
-| --- | --- |
-| codex-personal | `.codex/AGENTS.md` |
-| codex-work | `.codex-work/AGENTS.md` |
-| codex-work2 | `.codex-work2/AGENTS.md` |
-| claude-personal | `.claude/CLAUDE.md` |
-| claude-work | `.claude-work/CLAUDE.md` |
-| claude-work2 | `.claude-work2/CLAUDE.md` |
-
-fresh sessions read every page of one frozen ready view before task execution.
-necessary tool discovery and instruction/bootstrap reads may precede orientation;
-task-file reads, commands, edits and delegation wait and cannot run concurrently
-with it. provider-local recall heuristics do not make shared startup optional.
-completed orientation may survive native compaction or pass to a child in its
-handoff; absent or insufficient orientation requires a new read within existing
-grants. incomplete reads remain explicit during outages. complete ready coverage
-does not establish complete capture or an empty backlog. relevant zoom, exact
-originals and existing keyword/semantic search follow the shared guidance.
-useful nonredundant notes require save receipts; parents integrate shared child
-findings. automatic capture and shared-tree merges remain host-owned. native
-compaction remains provider-owned. source rendering, installed instruction bytes
-and actual fresh-session behavior require separate evidence.
-
-publish native account configuration and instructions only while jarvis and its
-contained host are stopped. atomic instruction-file replacement invalidates the
-contained host's existing file masks. restart that same-release host after
-publication and qualify the effective thread before cognition resumes.
+the jarvis mcp server owns memory orientation guidance in its instructions and
+tool descriptions. the personal coding prompt carries the startup cue to
+complete one frozen `memory_view` before task work or delegation, using inherited
+orientation when sufficient. the lifecycle and outage contract lives in
+[jarvis's memory spec](https://github.com/NielsdaWheelz/jarvis/blob/main/docs/universal-memory.md#orientation-lifecycle-and-outages).
+qualify fresh-session behavior before replacing installed prompts that embed the
+former guidance. see the [rollout record](docs/issues/memory-orientation-rollout.md).
 
 ## codex daemon ownership
 

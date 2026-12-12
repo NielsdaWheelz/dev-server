@@ -167,8 +167,7 @@ apply installs the antigravity cli as `~/.local/bin/agy` on each host and
 runs `agy update` on an existing native installation. sign in interactively by
 running `agy`. the interactive command `~/bin/agy` selects the personal stock
 binary, clears inherited memory and api credentials, and launches with paid credits
-off. common global rules live at `~/.gemini/AGENTS.md`; a differing user file
-blocks replacement. remove old launchers or gemini cli and repair conflicts manually.
+off. remove old launchers or gemini cli and repair conflicts manually.
 keep `~/.gemini` if you remove the gemini cli package. antigravity uses it too.
 
 claude retains bootstrap/adoption only: missing commands use the official
@@ -254,17 +253,13 @@ repairs the former inherited +200 without restarting those workloads. under
 severe memory pressure, builds and editors can still be killed; the preference
 does not make agents immune.
 
-[`assets/agent-instructions.md`](assets/agent-instructions.md)
-is installed into all six personal/work/work2 codex and claude account homes as
-`AGENTS.md` or `CLAUDE.md`. connected profiles also receive
-[`assets/memory/instruction.md`](assets/memory/instruction.md), the shared native
-memory guidance. fresh sessions must read a complete paged `memory_view` before
-task-file reads or commands, use relevant zoom then existing search when needed, and save
-useful durable conclusions without duplicating captured conversation. the
-[common lifecycle contract](SPEC.md#native-memory-orientation) covers inherited
-orientation, compaction, children and outages. edit the repo sources; apply
-replaces installed copies. new sessions load changes; source verification and
-[installed rollout](docs/issues/memory-orientation-rollout.md) remain separate.
+the private [`NielsdaWheelz/prompts` repo](https://github.com/NielsdaWheelz/prompts)
+owns personal coding prompts for codex, claude and antigravity. run its `sync`
+on each host to publish changes for new sessions. on devbox, stop jarvis and its
+contained host before publishing, then restart the same-release contained host
+and verify the effective thread before resuming cognition.
+the jarvis mcp server owns [memory orientation guidance](SPEC.md#native-memory-orientation).
+
 each codex account has the same coloured terminal footer across hosts. it shows
 the model and reasoning effort, current directory, context used and weekly
 limit. `codex-work` also shows its five-hour limit. apply writes only those

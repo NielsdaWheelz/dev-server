@@ -1,16 +1,12 @@
 #!/usr/bin/env bash
 
 ai_validate_inputs() {
-  local instructions
   local profile
   local statusline
 
   profile="$(dev_server_assets_dir)/routers/ai-profile"
   [[ -f "$profile" && ! -L "$profile" ]] ||
     die "invalid AI profile wrapper: $profile"
-  instructions="$(dev_server_assets_dir)/agent-instructions.md"
-  [[ -f "$instructions" && ! -L "$instructions" && -s "$instructions" ]] ||
-    die "invalid shared AI instructions: $instructions"
   statusline="$(dev_server_assets_dir)/claude/statusline.sh"
   [[ -f "$statusline" && ! -L "$statusline" && -s "$statusline" ]] ||
     die "invalid claude status line script: $statusline"
@@ -351,69 +347,6 @@ ai_install_agy_assignment_reader() {
   fi
 }
 
-ai_install_instructions() {
-  local instructions
-  local instruction_home
-  local relative account variable temporary selected
-
-  instruction_home="$(dev_server_home)"
-  instructions="$(dev_server_assets_dir)/agent-instructions.md"
-  for relative in \
-    .codex/AGENTS.md .codex-work/AGENTS.md .codex-work2/AGENTS.md \
-    .claude/CLAUDE.md .claude-work/CLAUDE.md .claude-work2/CLAUDE.md .gemini/AGENTS.md; do
-    account="${relative%%/*}"
-    account="${account#.}"
-    case "$account" in
-    codex | claude) account="$account-personal" ;;
-    gemini)
-      account=antigravity-personal
-      # A later common-rules revision may replace only bytes we last installed.
-      ensure_directory "$instruction_home/.local/share/dev-server" 0755 >/dev/null || return 1
-      if [[ ! -d "$instruction_home/.gemini" || -L "$instruction_home/.gemini" ]]; then
-        ensure_directory "$instruction_home/.gemini" 0700 >/dev/null || return 1
-      fi
-      local receipt="$instruction_home/.local/share/dev-server/agy-rules.sha256"
-      if [[ -L "$instruction_home/$relative" ]]; then
-        render_result ACTION ai.instructions "existing agy rules are a symlink at $instruction_home/$relative"
-        return 1
-      fi
-      if [[ -e "$instruction_home/$relative" ]] &&
-        ! cmp -s "$instructions" "$instruction_home/$relative" &&
-        { [[ ! -f "$receipt" ]] || [[ "$(dev_server_sha256 "$instruction_home/$relative")" != "$(cat "$receipt")" ]]; }; then
-        render_result ACTION ai.instructions "existing agy rules differ at $instruction_home/$relative"
-        return 1
-      fi
-      ;;
-    esac
-    variable="JARVIS_MEMORY_$(printf '%s' "$account" | tr '[:lower:]-' '[:upper:]_')_BEARER"
-    selected="$instructions"
-    temporary=''
-    if [[ -f "$instruction_home/.config/jarvis-memory/clients.env" ]] &&
-      grep -q "^export $variable=" "$instruction_home/.config/jarvis-memory/clients.env"; then
-      temporary="$(mktemp "$(dirname "$instruction_home/$relative")/.memory-instruction.XXXXXX")" || return 1
-      cat "$instructions" >"$temporary" || return 1
-      printf '\n%s\n' 'shared memory is available throughout the session, across agents and projects.' >>"$temporary" || return 1
-      cat "$(dev_server_assets_dir)/memory/instruction.md" >>"$temporary" || return 1
-      selected="$temporary"
-    fi
-    if ! install_managed_file "$selected" \
-      "$instruction_home/$relative" 0600 ai.instructions; then
-      [[ -z "$temporary" ]] || rm -f -- "$temporary"
-      return 1
-    fi
-    [[ -z "$temporary" ]] || rm -f -- "$temporary"
-    if [[ "$account" == antigravity-personal ]]; then
-      temporary="$(mktemp "$instruction_home/.local/share/dev-server/.agy-rules.XXXXXX")" || return 1
-      if ! dev_server_sha256 "$instruction_home/$relative" >"$temporary" ||
-        ! install_managed_file "$temporary" "$receipt" 0600 ai.instructions; then
-        rm -f -- "$temporary"
-        return 1
-      fi
-      rm -f -- "$temporary" || return 1
-    fi
-  done
-}
-
 # Install the status line while preserving user settings and update policy.
 # A missing or empty file starts from {}.
 ai_claude_settings() {
@@ -650,7 +583,6 @@ ai_install() {
   ((footer_status == 0)) || return "$footer_status"
   ai_install_claude || return $?
   ai_install_profiles || return 1
-  ai_install_instructions || return 1
   ai_install_antigravity || return $?
   ai_install_agy_assignment_reader
 }
