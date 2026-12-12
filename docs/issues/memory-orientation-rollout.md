@@ -1,8 +1,9 @@
 # native memory orientation rollout
 
-status: final source merged and installed in all twelve online profile files.
-four fresh macbook/devbox codex/claude sessions completed orientation before task
-work. one cursor-continuation deviation remains recorded below. arch is offline.
+the handoff to server-owned guidance requires jarvis mcp deployment and cold-start
+qualification with the startup cue from the private prompts repo. the november
+2026 evidence below covers the previous local guidance. it recorded one
+cursor-continuation deviation and left arch unverified.
 
 original problem: optional retrieval required agents to recognize missing history
 before looking for it. initial orientation wording also allowed task work to
@@ -10,11 +11,10 @@ start before the view. the final shared guidance leads with startup orientation,
 separates it from optional provider-local recall, and explicitly orders task-file
 reads, commands, edits and delegation after complete frozen-view pagination.
 
-## source
+## previous source
 
-`assets/memory/instruction.md` is an exact snapshot of
-`universal_memory.tools.NATIVE_ORIENTATION_GUIDANCE` plus one terminal newline.
-the immutable source is
+the retired local asset was an exact snapshot of the upstream native orientation
+guidance plus one terminal newline. the immutable source is
 [`c79cf1c03fa801291f9e6dee0384c6586a98d015`](https://github.com/NielsdaWheelz/universal-memory/blob/c79cf1c03fa801291f9e6dee0384c6586a98d015/src/universal_memory/tools.py):
 4,648 bytes, sha-256
 `fabc89711bdd4f7f312fbf5207bb2ef46696a91860bc21155a559c187f352e15`.
@@ -34,7 +34,7 @@ source verification, 2026-11-17:
 - the snapshot matched the export from its immutable git object. the safe ast
   evaluator resolved prior string constants and concatenation without importing
   dependencies. common affirmative and save guidance remain byte-identical.
-- the real `ai_install_instructions` function passed isolated checks with all six
+- the former installer passed isolated checks with all six
   accounts connected, each individually connected, all disconnected and no
   client configuration. exact bytes, `0600`, idempotent inodes/mtimes, removal of
   disconnected guidance and preservation of unrelated files passed. all three
@@ -46,11 +46,10 @@ source verification, 2026-11-17:
 
 ## installed publication
 
-all six destinations in [the spec](../../SPEC.md#native-memory-orientation) were
-checked on each online host. each final instruction file is 12,682 bytes, mode
-`0600`, sha-256
+all six codex and claude account prompt files were checked on each online host.
+each final instruction file was 12,682 bytes, mode `0600`, sha-256
 `8590c23d7d2c3cd2359bd4184d7c57e3ed63a5a0ef586e803d5d88280a205bae`.
-devbox's managed memory asset also matches the source above, mode `0644`.
+devbox's managed memory asset also matched the source above, mode `0644`.
 
 | host | final publication evidence, 2026-11-17 |
 | --- | --- |
@@ -114,11 +113,13 @@ useful recall. compaction/child behavior, stale cursors and outages were not
 exercised live by this change; their required behavior comes from the common
 contract and remains subject to separate qualification.
 
-resolved when: arch's intended connected profiles receive and verify the same
-snapshot, and the remaining behavioral boundaries have explicit outcomes or
-recorded deferrals. fresh sessions must complete the frozen ready view before task
-work, then use relevant zoom/open/search and receipt-backed useful notes when
-warranted. verify inherited and absent orientation across compaction/children,
-stale cursors and outages within existing grants. reuse the
-[activation record](universal-memory-activation.md) for outstanding host/account
-access; earlier activation evidence does not qualify this instruction change.
+resolve by verifying server guidance in `initialize` and `server/discover` and
+qualifying ordinary cold starts with cue-only prompts before replacing the
+installed local guidance.
+check complete frozen-view pagination before task work, inherited orientation
+across compaction and delegation, stale cursors and explicit outage disclosure.
+after qualification, run `sync` from the private `NielsdaWheelz/prompts` repo
+once per host, including arch when reachable. use the stopped-host procedure on
+devbox. see the
+[orientation contract](../../SPEC.md#native-memory-orientation) and the
+[activation record](universal-memory-activation.md).

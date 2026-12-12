@@ -74,14 +74,6 @@
     group: "{{ devbox_user }}"
     mode: "0755"
 
-- name: Install shared AI instructions
-  ansible.builtin.copy:
-    src: "{{ playbook_dir }}/../../assets/agent-instructions.md"
-    dest: "/home/{{ devbox_user }}/.local/share/dev-server/assets/agent-instructions.md"
-    owner: "{{ devbox_user }}"
-    group: "{{ devbox_user }}"
-    mode: "0600"
-
 - name: Install the declared memory deployment assets
   ansible.builtin.copy:
     src: "{{ playbook_dir }}/../../assets/memory/"
