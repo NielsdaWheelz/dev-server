@@ -21,7 +21,7 @@ memory_install() {
 _memory_install() (
   local platform="$1" machine="$2" bundle="$3" owner_home base config stage repository revision release
   local launcher unit service desired state candidate target previous='' uv new_release=''
-  local changed=0 mode clients profile_status=0
+  local changed=0 mode profile_status=0
   [[ -d "$bundle" ]] || {
     render_result ACTION memory 'render and supply the private memory bundle before activation'
     return 2
@@ -90,20 +90,16 @@ PY
   "$release/.venv/bin/python" "$(dev_server_assets_dir)/memory/profile-config.py" \
     "$bundle/profiles.json" "$bundle/collector.json" "$owner_home" \
     "$stage/profiles" >"$stage/profile-paths" || return 1
-  # A verified release can now be referenced by a native client's launcher.
+  # Keep the verified collector release if profile installation needs repair.
   new_release=''
   while IFS=$'\t' read -r candidate target; do
     [[ -n "$candidate" ]] || continue
     case "$target" in
-    "$owner_home/.gemini/config/mcp_config.json" | "$config/agy-launch" | "$config/agy-relay.py")
+    "$owner_home/.gemini/config/mcp_config.json")
       [[ ! -f "$stage/profiles/agy-action" ]] || continue
       if ! (
-        mode=0600
-        if [[ "$target" == "$owner_home/.gemini/config/mcp_config.json" ]]; then
-          [[ -d "${target%/*}" ]] || (umask 077 && mkdir -p -- "${target%/*}") || exit 1
-          if [[ -f "$target" ]]; then mode="$(file_mode "$target")" || exit 1; fi
-        fi
-        install_managed_file "$candidate" "$target" "$mode" memory.profiles
+        [[ -d "${target%/*}" ]] || (umask 077 && mkdir -p -- "${target%/*}") || exit 1
+        install_managed_file "$candidate" "$target" 0600 memory.profiles
       ); then
         touch "$stage/profiles/agy-action" || return 1
       fi
@@ -111,17 +107,13 @@ PY
     *) install_managed_file "$candidate" "$target" 0600 memory.profiles || return 1 ;;
     esac
   done <"$stage/profile-paths"
-  clients="$bundle/clients.env"
-  if [[ -f "$stage/profiles/agy-action" || ! -f "$stage/profiles/agy-connected" ]]; then
-    rm -f -- "$config/agy-launch" "$config/agy-relay.py" || return 1
-    awk '!/^export JARVIS_MEMORY_ANTIGRAVITY_PERSONAL_BEARER=/' "$clients" >"$stage/clients.env" || return 1
-    clients="$stage/clients.env"
-  fi
+  rm -f -- "$config/agy-launch" "$config/agy-relay.py" || return 1
+  awk '!/^export JARVIS_MEMORY_ANTIGRAVITY_PERSONAL_BEARER=/' "$bundle/clients.env" >"$stage/clients.env" || return 1
   if [[ -f "$stage/profiles/agy-action" ]]; then
-    render_result ACTION memory.agy 'memory disconnected; inspect the local agy MCP registry and its jarvis-memory entry'
+    render_result ACTION memory.agy 'could not reconcile the local agy MCP registry; inspect its jarvis-memory entry and private memory bundle'
     profile_status=2
   fi
-  install_managed_file "$clients" "$config/clients.env" 0600 memory.profiles || return 1
+  install_managed_file "$stage/clients.env" "$config/clients.env" 0600 memory.profiles || return 1
   launcher="$base/collector-launch"
   python3 - "$release" "$config" >"$stage/launcher" <<'PY' || return 1
 import shlex, sys
