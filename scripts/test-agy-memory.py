@@ -18,7 +18,7 @@ PROFILE_CONFIG = ROOT / "assets/memory/profile-config.py"
 URL = "https://dev-server.example.invalid:8443/v1/mcp"
 BEARER = "JARVIS_MEMORY_ANTIGRAVITY_PERSONAL_BEARER"
 TOKEN = "jmem_" + "a" * 64
-OTHER_SERVER = '"other": { "command": "allowed" }'
+OTHER_SERVER = {"command": "allowed", "args": ["café"]}
 OTHER_CLIENT = "export JARVIS_MEMORY_CODEX_PERSONAL_BEARER=jmem_" + "b" * 64 + "\n"
 
 
@@ -61,9 +61,12 @@ class AgyMemoryTests(unittest.TestCase):
                    "state_root": str(self.home / ".gemini"), "connect": connect, "bearer_env": BEARER, "url": URL}
         self.profiles.write_text(json.dumps([profile]))
 
-    def registry(self, entry):
+    def registry(self, entry=None):
         self.target.parent.mkdir(parents=True, exist_ok=True)
-        self.target.write_text('{"mcpServers":{' + OTHER_SERVER + ',"jarvis-memory":' + json.dumps(entry) + '}}\n')
+        servers = {"other": OTHER_SERVER}
+        if entry is not None:
+            servers["jarvis-memory"] = entry
+        self.target.write_text(json.dumps({"mcpServers": servers}) + "\n")
 
     def render(self, connect=True):
         self.declare(connect)
@@ -73,24 +76,29 @@ class AgyMemoryTests(unittest.TestCase):
         return output, result.stdout
 
     def assert_registry(self, path, entry=None):
-        servers = {"other": {"command": "allowed"}}
+        servers = {"other": OTHER_SERVER}
         if entry is not None:
             servers["jarvis-memory"] = entry
-        self.assertIn(OTHER_SERVER, path.read_text())
-        self.assertEqual(json.loads(path.read_bytes()), {"mcpServers": servers})
+        self.assertEqual(path.read_text(encoding="utf-8"),
+                         json.dumps({"mcpServers": servers}, indent=2, ensure_ascii=False) + "\n")
 
     def assert_candidate(self, output, rows, entry=None):
-        self.assertEqual({path.name for path in output.iterdir()},
-                         {"antigravity-personal", "agy-connected"} if entry is not None else {"antigravity-personal"})
+        self.assertEqual({path.name for path in output.iterdir()}, {"antigravity-personal"})
         candidate = output / "antigravity-personal"
         self.assertEqual(rows, f"{candidate}\t{self.target}\n")
         self.assertEqual(stat.S_IMODE(candidate.stat().st_mode), 0o600)
         self.assert_registry(candidate, entry)
 
     def test_fresh_staging_preserves_other_servers(self):
-        self.target.parent.mkdir(parents=True)
-        self.target.write_text('{"mcpServers":{' + OTHER_SERVER + "}}\n")
+        self.registry()
         self.assert_candidate(*self.render(), native())
+
+    def test_adds_missing_server_map_and_keeps_top_level_settings(self):
+        self.target.parent.mkdir(parents=True)
+        self.target.write_text('{"other": [1, 2]}')
+        output, _ = self.render()
+        self.assertEqual(json.loads((output / "antigravity-personal").read_bytes()),
+                         {"other": [1, 2], "mcpServers": {"jarvis-memory": native()}})
 
     def test_migrates_relay_and_rotates_owned_tokens(self):
         old = "jmem_" + "c" * 64
@@ -123,6 +131,13 @@ class AgyMemoryTests(unittest.TestCase):
                     self.assertEqual({path.name for path in output.iterdir()}, {"agy-action"})
                     self.assertEqual((self.target.read_bytes(), self.target.stat().st_ino), before)
 
+    def test_duplicate_registry_members_fail_closed(self):
+        self.target.parent.mkdir(parents=True)
+        self.target.write_text('{"mcpServers":{"other":{"command":"one","command":"two"}}}')
+        output, rows = self.render()
+        self.assertEqual(rows, "")
+        self.assertEqual({path.name for path in output.iterdir()}, {"agy-action"})
+
     def test_invalid_bundle_bearer_fails_closed(self):
         self.registry(self.legacy)
         before = self.target.read_bytes()
@@ -142,16 +157,23 @@ class AgyMemoryTests(unittest.TestCase):
         self.declare(True)
         pin = json.loads((ROOT / "assets/memory/release-pin.json").read_bytes())["revision"]
         release = self.home / ".local/share/jarvis-memory" / ("release-" + pin)
+        retired = release.with_name("release-" + "0" * 40)
+        unrelated = release.with_name("release-not-a-revision")
+        retired.mkdir(parents=True)
+        unrelated.mkdir()
+        current = release.with_name("current")
+        current.symlink_to(retired.name)
         binaries = release / ".venv/bin"
         binaries.mkdir(parents=True)
         (binaries / "jarvis-memory-collector").touch(mode=0o700)
         runner = binaries / "python"
-        # Skip only the collector's live endpoint probe.
-        runner.write_text('#!/bin/sh\nif [ "$1" = - ] && [ "$#" = 2 ]; then exit 1; fi\nexec "$TEST_PYTHON" "$@"\n')
+        # Stub only the live endpoint probe, first deferring then accepting activation.
+        runner.write_text('#!/bin/sh\nif [ "$1" = - ] && [ "$#" = 2 ]; then exit "$TEST_PROBE_STATUS"; fi\n'
+                          'exec "$TEST_PYTHON" "$@"\n')
         runner.chmod(0o700)
-        env = dict(self.env, TEST_PIN=pin, TEST_PYTHON=sys.executable)
 
-        def apply():
+        def apply(probe_status=0):
+            env = dict(self.env, TEST_PIN=pin, TEST_PYTHON=sys.executable, TEST_PROBE_STATUS=str(probe_status))
             return subprocess.run(["bash", "-c", """
                 set -euo pipefail
                 source lib/common.sh
@@ -163,13 +185,18 @@ class AgyMemoryTests(unittest.TestCase):
                 memory_install arch macbook "$1"
                 """, "test", self.bundle], cwd=ROOT, env=env, capture_output=True, text=True)
 
-        for _ in range(2):
-            # Byte-identical native entries also need their mode repaired.
-            self.target.chmod(0o644)
-            result = apply()
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assert_registry(self.target, native())
-            self.assertEqual(stat.S_IMODE(self.target.stat().st_mode), 0o600)
+        for probe_status in (1, 0):
+            with self.subTest(probe_status=probe_status):
+                # Byte-identical native entries also need their mode repaired.
+                self.target.chmod(0o644)
+                result = apply(probe_status)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assert_registry(self.target, native())
+                self.assertEqual(stat.S_IMODE(self.target.stat().st_mode), 0o600)
+                self.assertEqual(retired.exists(), bool(probe_status))
+                self.assertEqual(current.resolve(), retired if probe_status else release)
+                self.assertTrue(release.is_dir())
+                self.assertTrue(unrelated.is_dir())
         self.assertEqual((self.config / "clients.env").read_text(), OTHER_CLIENT)
         self.assertFalse((self.config / "agy-launch").exists())
         self.assertFalse((self.config / "agy-relay.py").exists())
@@ -185,13 +212,14 @@ class AgyMemoryTests(unittest.TestCase):
     def test_research_sandbox_denies_prompts_and_mcp_cache(self):
         work = self.home / "assignment"
         work.mkdir()
-        with patch.dict(os.environ, self.env):
+        with patch.dict(os.environ, dict(self.env, JARVIS_MEMORY_CLAUDE_PERSONAL_BEARER="inherited")):
             launch = runpy.run_path(str(ROOT / "assets/routers/agy-research"))["open_terminal"]
             with patch.dict(launch.__globals__, checked_native=lambda: (Path("/bin/sh"), "digest"),
                             checked_grant=lambda _: (work, {"skid": "/skid"}, self.home / "settings.json")), \
                     patch("os.chdir"), patch("os.execve") as execute:
                 launch(work, "/bin/sh", "digest")
         policy = execute.call_args.args[1][2]
+        self.assertFalse(any(key.startswith("JARVIS_MEMORY_") for key in execute.call_args.args[2]))
         reads, writes = policy.split("(deny file-write* ")
         for private in (self.home / "Documents/code/prompts", self.home / ".gemini/antigravity-cli/mcp"):
             with self.subTest(private=private):

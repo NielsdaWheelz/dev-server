@@ -174,7 +174,7 @@ def open_terminal(work, native_arg, digest):
     root, grant, personal_settings = checked_grant(work)
     env = {key: os.environ[key] for key in ("HOME", "USER", "LOGNAME", "LANG", "TERM", "COLORTERM", "TMPDIR",
            "TMUX", "TMUX_PANE", "__CF_USER_TEXT_ENCODING") if key in os.environ}
-    env.update(SHELL="/bin/sh", PATH="/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin", JARVIS_MEMORY_PROFILE="")
+    env.update(SHELL="/bin/sh", PATH="/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin")
     private = [home / ".config/jarvis-memory",
                *(home / ".gemini/config" / name for name in ("agents", "skills", "plugins", "rules", "config.json", "hooks.json",
                  "mcp_config.json", "AGENTS.md", "GEMINI.md")),

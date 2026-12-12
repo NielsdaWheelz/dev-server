@@ -23,30 +23,6 @@ def unique_members(pairs):
     return value
 
 
-def member_spans(text: str, opening: int) -> dict[str, tuple[int, int, int]]:
-    """Locate keys and values in a validated object without reprinting foreign JSON."""
-    decoder = json.JSONDecoder()
-    spans = {}
-    cursor = opening + 1
-    while True:
-        while text[cursor].isspace():
-            cursor += 1
-        if text[cursor] == "}":
-            return spans
-        start = cursor
-        key, cursor = decoder.raw_decode(text, cursor)
-        cursor = text.index(":", cursor) + 1
-        while text[cursor].isspace():
-            cursor += 1
-        _, end = decoder.raw_decode(text, cursor)
-        spans[key] = start, cursor, end
-        cursor = end
-        while text[cursor].isspace():
-            cursor += 1
-        if text[cursor] == ",":
-            cursor += 1
-
-
 def agy_memory(owner_home: Path, output: Path, url: str, clients: Path | None) -> None:
     target = owner_home / ".gemini/config/mcp_config.json"
     if target.is_symlink():
@@ -54,11 +30,10 @@ def agy_memory(owner_home: Path, output: Path, url: str, clients: Path | None) -
     if clients is None and not target.exists():
         return
     raw = target.read_bytes().decode("utf-8") if target.exists() else ""
-    text = raw if raw.strip() else "{}\n"
-    document = json.loads(text, object_pairs_hook=unique_members)
+    document = json.loads(raw if raw.strip() else "{}", object_pairs_hook=unique_members)
     if not isinstance(document, dict) or not isinstance(document.get("mcpServers", {}), dict):
         raise ValueError("invalid agy registry")
-    servers = document.get("mcpServers", {})
+    servers = document.setdefault("mcpServers", {})
     name = "jarvis-memory"
     if name in servers:
         current = servers[name]
@@ -77,45 +52,24 @@ def agy_memory(owner_home: Path, output: Path, url: str, clients: Path | None) -
     elif clients is None:
         return
 
-    opening = text.index("{")
-    root = member_spans(text, opening)
-    if "mcpServers" in root:
-        opening = root["mcpServers"][1]
     if clients is not None:
         prefix = "export JARVIS_MEMORY_ANTIGRAVITY_PERSONAL_BEARER="
         with clients.open(encoding="utf-8") as source:
             tokens = [line.removeprefix(prefix).rstrip("\n") for line in source if line.startswith(prefix)]
         if len(tokens) != 1 or not re.fullmatch(AGY_BEARER_PATTERN, tokens[0]):
             raise ValueError("agy grant unavailable")
-        desired = {
+        servers[name] = {
             "disabled": False,
             "headers": {"Authorization": "Bearer " + tokens[0]},
             "serverUrl": url + "/",
         }
-        if name not in servers:
-            key, value = (name, desired) if "mcpServers" in root else ("mcpServers", {name: desired})
-            addition = json.dumps(key) + ":" + json.dumps(value, separators=(",", ":"))
-            if servers or ("mcpServers" not in root and document):
-                addition += ","
-            text = text[:opening + 1] + addition + text[opening + 1:]
-        elif servers[name] != desired:
-            _, start, end = member_spans(text, opening)[name]
-            text = text[:start] + json.dumps(desired, separators=(",", ":")) + text[end:]
     else:
-        entries = member_spans(text, opening)
-        start, _, end = entries[name]
-        following = text[end:].lstrip()
-        if following.startswith(","):
-            end = text.index(",", end) + 1
-        elif len(entries) > 1:
-            start = text.rindex(",", opening, start)
-        text = text[:start] + text[end:]
+        del servers[name]
+    rendered = (json.dumps(document, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
     candidate = output / "antigravity-personal"
     with os.fdopen(os.open(candidate, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as stream:
         os.fchmod(stream.fileno(), 0o600)
-        stream.write(text.encode("utf-8"))
-    if clients is not None:
-        (output / "agy-connected").touch()
+        stream.write(rendered)
     print(str(candidate) + "\t" + str(target))
 
 

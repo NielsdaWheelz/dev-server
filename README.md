@@ -367,9 +367,11 @@ native `jarvis-memory` entry at `/v1/mcp`.
 [claude MCP](https://code.claude.com/docs/en/mcp).
 
 connected agy uses native streamable http at `/v1/mcp/` to avoid redirects.
-apply migrates the owned stdio relay entry to `jarvis-memory` with its scoped
-bearer in mode `0600` `~/.gemini/config/mcp_config.json` and preserves other
-servers. verify the connection in a fresh session after apply.
+apply migrates the owned legacy entry to native `jarvis-memory` and removes
+the old helper files. the scoped bearer lives in mode `0600`
+`~/.gemini/config/mcp_config.json`. apply formats the registry as two-space
+json and preserves other servers. verify the connection in a fresh session
+after apply.
 [agy rollout checks](docs/issues/agy-native-memory-rollout.md).
 
 memory shares private https 8443 with skid and owns only

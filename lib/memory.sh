@@ -20,7 +20,7 @@ memory_install() {
 
 _memory_install() (
   local platform="$1" machine="$2" bundle="$3" owner_home base config stage repository revision release
-  local launcher unit service desired state candidate target previous='' uv new_release=''
+  local launcher unit service desired state candidate target previous='' old_release uv new_release=''
   local changed=0 mode profile_status=0
   [[ -d "$bundle" ]] || {
     render_result ACTION memory 'render and supply the private memory bundle before activation'
@@ -202,31 +202,10 @@ PY
   [[ "$(dev_server_service_state "$platform" "$service")" == active ]] || return 1
   dev_server_record_active_sha memory.collector "$desired" || return 1
   dev_server_atomic_symlink "$base/current" "release-$revision" || return 1
-  # A connected agy relay holds a shared lock on its interpreter environment.
-  python3 - "$base" "$release" <<'PY_PRUNE' || return 1
-import fcntl
-import os
-import re
-import shutil
-import sys
-from pathlib import Path
-
-base, current = map(Path, sys.argv[1:])
-for release in base.glob("release-*"):
-    if release == current or not re.fullmatch(r"release-[0-9a-f]{40}", release.name):
-        continue
-    directory = release / ".venv"
-    if not directory.is_dir():
-        continue
-    fd = os.open(directory, os.O_RDONLY)
-    try:
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            continue
-        shutil.rmtree(release)
-    finally:
-        os.close(fd)
-PY_PRUNE
+  for old_release in "$base"/release-*; do
+    [[ "$old_release" != "$release" && -d "$old_release" && ! -L "$old_release" &&
+      "${old_release##*/}" =~ ^release-[0-9a-f]{40}$ ]] || continue
+    rm -R -- "$old_release" || return 1
+  done
   return "$profile_status"
 )

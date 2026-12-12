@@ -19,9 +19,5 @@ unset _dev_server_path_dir
 
 if [[ -f "$HOME/.local/share/dev-server/memory-profile.sh" ]]; then
   source "$HOME/.local/share/dev-server/memory-profile.sh"
-  # A tmux server can outlive agy and copy its environment into an unrelated pane.
-  if [[ -v JARVIS_MEMORY_AGY_TERMINAL && "$JARVIS_MEMORY_AGY_TERMINAL" != "${TMUX-}/${TMUX_PANE-}" ]]; then
-    unset JARVIS_MEMORY_AGY_TERMINAL JARVIS_MEMORY_PROFILE
-  fi
-  jarvis_memory_profile_env "$HOME" "${JARVIS_MEMORY_PROFILE-claude-personal}"
+  jarvis_memory_profile_env "$HOME" claude-personal
 fi

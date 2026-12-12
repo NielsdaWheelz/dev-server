@@ -27,14 +27,9 @@ exec_stock() {
   fi
   exec "$native" "$@"
 }
-# Remember this terminal only for its own descendant shell startup.
-export JARVIS_MEMORY_AGY_TERMINAL="${TMUX-}/${TMUX_PANE-}"
 # shellcheck disable=SC1091 # installed by ai_install_profiles.
 source "$HOME/.local/share/dev-server/memory-profile.sh"
-case "${JARVIS_MEMORY_PROFILE-unset}" in
-'') jarvis_memory_profile_env "$HOME" '' ;;
-*) jarvis_memory_profile_env "$HOME" antigravity-personal ;;
-esac
+jarvis_memory_profile_env "$HOME" ''
 unset AGY_ADC_AUTH GEMINI_API_KEY GOOGLE_API_KEY GOOGLE_APPLICATION_CREDENTIALS GOOGLE_GENAI_USE_VERTEXAI GOOGLE_GEMINI_BASE_URL
 case "${1-}" in
 help|--help|-h|--version|version|mcp|models|agents|agent|plugin|plugins|update|install|changelog|remote-control|mic-serve)

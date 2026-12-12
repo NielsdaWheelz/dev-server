@@ -48,6 +48,25 @@ class AgyFleetTests(unittest.TestCase):
     def observe(self, verb):
         return subprocess.run([OBSERVER, verb], env=self.env, capture_output=True)
 
+    def test_subscriber_launcher_scrubs_memory_bearers(self):
+        helper = self.home / ".local/share/dev-server/memory-profile.sh"
+        helper.parent.mkdir(parents=True)
+        shutil.copyfile(ROOT / "assets/memory/profile-env.sh", helper)
+        native = self.home / ".local/bin/agy"
+        native.parent.mkdir()
+        native.write_text('#!/bin/sh\n[ "$1" = --version ] || exit 64\nexec /usr/bin/env\n')
+        native.chmod(0o700)
+        bearer_names = {f"JARVIS_MEMORY_{account}_BEARER" for account in (
+            "CODEX_PERSONAL", "CODEX_WORK", "CODEX_WORK2", "CLAUDE_PERSONAL", "CLAUDE_WORK",
+            "CLAUDE_WORK2", "ANTIGRAVITY_PERSONAL", "CAPTURE",
+        )}
+        env = dict.fromkeys(bearer_names, "inherited")
+        env["HOME"] = str(self.home)
+        result = subprocess.run([ROOT / "assets/routers/agy", "--version"], env=env,
+                                capture_output=True, text=True, check=True)
+        child_names = {line.partition("=")[0] for line in result.stdout.splitlines()}
+        self.assertFalse({name for name in child_names if name.startswith("JARVIS_MEMORY_")})
+
     def test_adopts_matching_enrollment_and_keeps_exact_workspace_trust(self):
         self.marker.parent.mkdir(parents=True)
         self.marker.write_text(ACCOUNT.upper() + "\n")
@@ -155,7 +174,8 @@ class AgyFleetTests(unittest.TestCase):
         self.assertEqual(installed.stdout, expected.stdout)
         for dependency in ("assets/skidbladnir/config.yaml", "assets/skidbladnir/bootstrap-pin.json",
                            "assets/skidbladnir/agy-assignment-reader-pin",
-                           "assets/routers/agy-observer", "assets/memory/profile-env.sh"):
+                           "assets/routers/agy", "assets/routers/agy-observer", "assets/routers/agy-research",
+                           "assets/memory/profile-env.sh"):
             with self.subTest(dependency=dependency):
                 path = copy / dependency
                 contents = path.read_bytes()
