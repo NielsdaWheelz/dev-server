@@ -307,11 +307,13 @@ when access is enabled, apply installs the native streamable http
 `jarvis-memory` entry in mode `0600` `~/.gemini/config/mcp_config.json`.
 the entry uses `serverUrl` with the declared origin and slashful `/v1/mcp/`,
 `disabled: false` and the scoped bearer in `headers.Authorization`. apply
-migrates the owned stdio relay entry, updates an owned http entry on token
-rotation and removes the owned entry on disconnect. apply preserves unrelated
-servers and reports action on a conflicting entry. apply removes the legacy
-launcher and relay files and filters the agy grant from installed `clients.env`.
-collector pruning respects a running relay's interpreter lock until it exits.
+migrates the owned legacy stdio entry, updates an owned http entry on token
+rotation and removes the owned entry on disconnect. apply renders two-space
+json, preserves unrelated entries and reports action on a conflicting entry.
+apply removes old helper files and filters the agy grant from installed
+`clients.env`. the agy launcher clears inherited memory bearer variables.
+after verifying the collector and publishing `current`, apply prunes other
+collector release directories.
 
 the sealed `agy-research` launcher denies kernel reads and writes to the
 personal mcp registry, `~/Documents/code/prompts` and
