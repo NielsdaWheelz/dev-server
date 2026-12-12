@@ -179,7 +179,8 @@ def open_terminal(work, native_arg, digest):
                *(home / ".gemini/config" / name for name in ("agents", "skills", "plugins", "rules", "config.json", "hooks.json",
                  "mcp_config.json", "AGENTS.md", "GEMINI.md")),
                home / ".gemini/AGENTS.md", home / ".gemini/GEMINI.md", home / ".gemini/skills",
-               home / ".gemini/antigravity-cli/skills", home / ".gemini/antigravity-cli/plugins"]
+               home / ".gemini/antigravity-cli/skills", home / ".gemini/antigravity-cli/plugins",
+               home / ".gemini/antigravity-cli/mcp", home / "Documents/code/prompts"]
     protected = [*private, root, helper, Path(grant["skid"]), home / ".gemini/config", personal_settings]
     def paths(items):
         return " ".join("(subpath " + json.dumps(str(x.resolve())) + ")" for x in items)

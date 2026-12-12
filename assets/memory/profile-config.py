@@ -3,7 +3,7 @@
 
 import json
 import os
-import shlex
+import re
 import shutil
 import subprocess
 import sys
@@ -12,6 +12,8 @@ import tomllib
 from pathlib import Path
 
 from jarvis.collector import CollectorConfig
+
+AGY_BEARER_PATTERN = r"jmem_[0-9a-f]{64}"
 
 
 def unique_members(pairs):
@@ -45,16 +47,12 @@ def member_spans(text: str, opening: int) -> dict[str, tuple[int, int, int]]:
             cursor += 1
 
 
-def agy_memory(owner_home: Path, output: Path, connect: bool) -> None:
+def agy_memory(owner_home: Path, output: Path, url: str, clients: Path | None) -> None:
     target = owner_home / ".gemini/config/mcp_config.json"
-    config = owner_home / ".config/jarvis-memory"
-    relay = config / "agy-relay.py"
-    launcher = config / "agy-launch"
-    desired = {"command": "/bin/sh", "args": [str(launcher)]}
-    if not connect and not target.exists() and not relay.exists():
-        return
     if target.is_symlink():
         raise ValueError("symlinked agy registry")
+    if clients is None and not target.exists():
+        return
     raw = target.read_bytes().decode("utf-8") if target.exists() else ""
     text = raw if raw.strip() else "{}\n"
     document = json.loads(text, object_pairs_hook=unique_members)
@@ -62,29 +60,47 @@ def agy_memory(owner_home: Path, output: Path, connect: bool) -> None:
         raise ValueError("invalid agy registry")
     servers = document.get("mcpServers", {})
     name = "jarvis-memory"
-    if name in servers and servers[name] != desired:
-        if connect or relay.exists():
+    if name in servers:
+        current = servers[name]
+        legacy = {"command": "/bin/sh", "args": [str(owner_home / ".config/jarvis-memory/agy-launch")]}
+        headers = current.get("headers") if isinstance(current, dict) else None
+        if current != legacy and not (
+            isinstance(headers, dict)
+            and current.keys() == {"disabled", "headers", "serverUrl"}
+            and type(current["disabled"]) is bool
+            and current["serverUrl"] in (url, url + "/")
+            and headers.keys() == {"Authorization"}
+            and isinstance(headers["Authorization"], str)
+            and re.fullmatch(r"Bearer " + AGY_BEARER_PATTERN, headers["Authorization"])
+        ):
             raise ValueError("foreign agy memory entry")
-        return
-    if connect:
-        launch = output / "agy-launch"
-        launch.write_text("exec " + shlex.join([sys.executable, "-I", "-B", str(relay)]) + '\n')
-        print(str(launch) + "\t" + str(launcher))
-        print(str(Path(__file__).with_name("agy-relay.py")) + "\t" + str(relay))
-        (output / "agy-connected").touch()
-    if connect == (name in servers):
+    elif clients is None:
         return
 
     opening = text.index("{")
     root = member_spans(text, opening)
     if "mcpServers" in root:
         opening = root["mcpServers"][1]
-    if connect:
-        key, value = (name, desired) if "mcpServers" in root else ("mcpServers", {name: desired})
-        addition = json.dumps(key) + ":" + json.dumps(value, separators=(",", ":"))
-        if servers or ("mcpServers" not in root and document):
-            addition += ","
-        text = text[:opening + 1] + addition + text[opening + 1:]
+    if clients is not None:
+        prefix = "export JARVIS_MEMORY_ANTIGRAVITY_PERSONAL_BEARER="
+        with clients.open(encoding="utf-8") as source:
+            tokens = [line.removeprefix(prefix).rstrip("\n") for line in source if line.startswith(prefix)]
+        if len(tokens) != 1 or not re.fullmatch(AGY_BEARER_PATTERN, tokens[0]):
+            raise ValueError("agy grant unavailable")
+        desired = {
+            "disabled": False,
+            "headers": {"Authorization": "Bearer " + tokens[0]},
+            "serverUrl": url + "/",
+        }
+        if name not in servers:
+            key, value = (name, desired) if "mcpServers" in root else ("mcpServers", {name: desired})
+            addition = json.dumps(key) + ":" + json.dumps(value, separators=(",", ":"))
+            if servers or ("mcpServers" not in root and document):
+                addition += ","
+            text = text[:opening + 1] + addition + text[opening + 1:]
+        elif servers[name] != desired:
+            _, start, end = member_spans(text, opening)[name]
+            text = text[:start] + json.dumps(desired, separators=(",", ":")) + text[end:]
     else:
         entries = member_spans(text, opening)
         start, _, end = entries[name]
@@ -95,7 +111,11 @@ def agy_memory(owner_home: Path, output: Path, connect: bool) -> None:
             start = text.rindex(",", opening, start)
         text = text[:start] + text[end:]
     candidate = output / "antigravity-personal"
-    candidate.write_bytes(text.encode("utf-8"))
+    with os.fdopen(os.open(candidate, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as stream:
+        os.fchmod(stream.fileno(), 0o600)
+        stream.write(text.encode("utf-8"))
+    if clients is not None:
+        (output / "agy-connected").touch()
     print(str(candidate) + "\t" + str(target))
 
 
@@ -110,6 +130,7 @@ def main() -> None:
     capture_accounts = set(collector.homes)
     if len(accounts) != len(profiles) or not capture_accounts <= accounts <= capture_accounts | {"antigravity-personal"}:
         raise ValueError("profile mapping differs from the native homes")
+    mcp_url = collector.service_url + "/v1/mcp"
     agy_connect = False
     for profile in profiles:
         account = profile["account"]
@@ -128,14 +149,14 @@ def main() -> None:
             or type(profile["connect"]) is not bool
             or profile["bearer_env"]
             != "JARVIS_MEMORY_" + account.upper().replace("-", "_") + "_BEARER"
-            or profile["url"] != collector.service_url + "/v1/mcp"
+            or profile["url"] != mcp_url
         ):
             raise ValueError("invalid owned native profile mapping")
         if provider == "antigravity":
             agy_connect = profile["connect"]
     output.mkdir(mode=0o700, parents=True, exist_ok=True)
     try:
-        agy_memory(owner_home, output, agy_connect)
+        agy_memory(owner_home, output, mcp_url, bundle.with_name("clients.env") if agy_connect else None)
     except (OSError, ValueError):
         (output / "agy-action").touch()
     for profile in profiles:

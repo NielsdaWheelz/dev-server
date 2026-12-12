@@ -303,13 +303,20 @@ the operator owns sign-in, migration, uninstallation and cleanup of legacy
 launchers or gemini cli. the human entry point is `~/bin/agy`; an accepted
 antigravity profile uses the same launcher. capture-only deployment uses the
 native `~/.gemini` state root. capture and access have separate grants.
-when access is enabled, the installer adds the `jarvis-memory` stdio entry
-to the account’s global mcp registry. its local relay reads the selected
-grant from the private collector bundle. disconnect removes the owned entry,
-launcher, relay and local grant. updating the collector keeps the interpreter
-used by a running relay until it exits and the next successful apply runs.
-a conflicting registry leaves the agy connection pending while the collector
-and other profiles continue.
+when access is enabled, apply installs the native streamable http
+`jarvis-memory` entry in mode `0600` `~/.gemini/config/mcp_config.json`.
+the entry uses `serverUrl` with the declared origin and slashful `/v1/mcp/`,
+`disabled: false` and the scoped bearer in `headers.Authorization`. apply
+migrates the owned stdio relay entry, updates an owned http entry on token
+rotation and removes the owned entry on disconnect. apply preserves unrelated
+servers and reports action on a conflicting entry. apply removes the legacy
+launcher and relay files and filters the agy grant from installed `clients.env`.
+collector pruning respects a running relay's interpreter lock until it exits.
+
+the sealed `agy-research` launcher denies kernel reads and writes to the
+personal mcp registry, `~/Documents/code/prompts` and
+`~/.gemini/antigravity-cli/mcp`. its tool policy denies mcp and restricts reads
+to the assigned corpus.
 
 claude maintenance is deferred because its native updater can return success
 after launcher activation fails. preserve bootstrap/adoption until the
@@ -501,15 +508,12 @@ ordinary convergence preserves credentials and leaves a matching active
 collector alone. changed collector inputs restart only this collector; failed
 activation leaves its active digest unchanged.
 
-connected profiles receive their own bearer environment variable and the native
-`jarvis-memory` streamable-http entry at the one declared `/v1/mcp` endpoint.
-native configuration owners preserve unrelated parser-backed settings. the
-shared shell environment and provider launchers load the private
-client environment for future launches. memory configuration itself does not
-restart native sessions or daemons; later daemon maintenance may interrupt them.
-connection acceptance must be verified separately before claiming those existing
-consumers loaded the change. each connected profile receives the shared native
-memory instruction specified below.
+connected profiles receive a scoped bearer and a native `jarvis-memory`
+streamable http entry. codex and claude use the private client environment
+and the declared `/v1/mcp` endpoint. agy uses its private registry and
+`/v1/mcp/` to avoid redirects. native configuration owners preserve unrelated
+settings. memory reconciliation leaves existing sessions running. verify each
+connection in a fresh session.
 
 on devbox, memory shares private HTTPS 8443 with skid and owns only
 `/v1/memory` and `/v1/mcp` in tailscale serve. each forwards to its identical

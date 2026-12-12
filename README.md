@@ -361,13 +361,18 @@ outside the bundle and collector/native runtime environment.
 an absent bundle or pending source pin reports an action. verification failure
 reports deferred activation without advancing the active digest.
 
-connected native profiles load a private bearer environment for future launches
-and the native `jarvis-memory` entry at `/v1/mcp`. they receive the exact product
-memory instruction. memory configuration itself does not restart agents; later
-daemon maintenance may interrupt them. the native configuration contracts are
-[codex MCP](https://learn.chatgpt.com/docs/extend/mcp?surface=cli) and
-[claude MCP](https://code.claude.com/docs/en/mcp). actual loaded connections need
-their own acceptance. memory shares private HTTPS 8443 with skid and owns only
+connected codex and claude profiles use a private bearer environment and a
+native `jarvis-memory` entry at `/v1/mcp`.
+[codex MCP](https://learn.chatgpt.com/docs/extend/mcp?surface=cli) ·
+[claude MCP](https://code.claude.com/docs/en/mcp).
+
+connected agy uses native streamable http at `/v1/mcp/` to avoid redirects.
+apply migrates the owned stdio relay entry to `jarvis-memory` with its scoped
+bearer in mode `0600` `~/.gemini/config/mcp_config.json` and preserves other
+servers. verify the connection in a fresh session after apply.
+[agy rollout checks](docs/issues/agy-native-memory-rollout.md).
+
+memory shares private https 8443 with skid and owns only
 `/v1/memory` and `/v1/mcp`; skid's root handler and unrelated handlers remain
 intact. funnel and foreign owned handlers refuse activation.
 [remaining host qualification](docs/issues/universal-memory-activation.md).
@@ -422,7 +427,9 @@ login, ai apply installs that reader from the exact provider-runtime commit in
 assignment; remove them by hand once drained. opting out removes only the link.
 a link dev-server did not make requires action. the stock runtime
 starts a fresh conversation and asks before each permitted read. the local
-file guard denies everything outside that set. the gateway owns claim and
+file guard restricts reads to the assigned corpus. the macos sandbox denies
+reads and writes to the personal mcp registry, `~/Documents/code/prompts` and
+`~/.gemini/antigravity-cli/mcp`. the gateway owns claim and
 callback identity. the mac desktop and physical android client can open the same
 file prompt. after the parent acknowledges the exact answer, skid removes the
 private work files and keeps the native conversation. assignments that require
