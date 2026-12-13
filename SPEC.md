@@ -89,11 +89,19 @@ when no deferral remains.
 
 ### private host ingress
 
-`assets/security/fleet.json` declares symbolic roles, grants and independent
-test expectations. [`scripts/render-fleet-network`](scripts/render-fleet-network)
-combines that spec with private `bindings.json` to emit the tailnet policy and
-per-mac pf anchors. the administrator reviews and activates the policy in
-tailscale. [schema and desktop policy migration](docs/desktop-mosh.md#render-and-activate-the-fleet-network).
+`assets/security/fleet.json` declares symbolic roles, grants, independent test
+expectations, and canonical ssh host/client metadata (`pro`/`macbook`,
+`desktop`, `dev-server`/`devbox`, `huawei`/`arch`).
+[`scripts/render-fleet-network`](scripts/render-fleet-network) combines that
+spec with private `bindings.json` to emit the tailnet policy, per-mac pf
+anchors, and per-workstation `ssh-fleet.conf` files containing only that
+target's granted `tcp:22` peer routes. when
+`~/.config/fleet-security/<target>/ssh-fleet.conf` is present on a workstation,
+apply stages it, validates its OpenSSH syntax, installs it to
+`~/.ssh/config.d/00-fleet` (`0600`), and ensures `~/.ssh/config` includes
+`config.d/*` before the first `Host` or `Match` stanza. the administrator
+reviews and activates the policy in tailscale.
+[schema and desktop policy migration](docs/desktop-mosh.md#render-and-activate-the-fleet-network).
 devbox retains operator ssh and private skid/memory routes. skid retains its
 direct computer mesh and phone access on 8443. the two retired computers
 receive no grants and their membership is revoked. air may initiate only ssh

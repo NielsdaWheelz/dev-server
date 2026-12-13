@@ -2,6 +2,7 @@
 """verify fleet rendering and validate generated anchors with apple pfctl."""
 
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -67,9 +68,15 @@ class FleetNetworkTests(unittest.TestCase):
             with self.subTest(air=with_air):
                 value = bindings(with_air)
                 output, policy = self.render_ok(value, f"enrolled-{with_air}")
-                expected_files = {"tailnet-policy.hujson", "macbook/macos.pf.conf"}
+                expected_files = {
+                    "tailnet-policy.hujson",
+                    "macbook/macos.pf.conf",
+                    "macbook/ssh-fleet.conf",
+                    "arch/ssh-fleet.conf",
+                    "desktop/ssh-fleet.conf",
+                }
                 if with_air:
-                    expected_files.add("air/macos.pf.conf")
+                    expected_files.update({"air/macos.pf.conf", "air/ssh-fleet.conf"})
                 self.assertEqual({str(p.relative_to(output)) for p in output.rglob("*") if p.is_file()}, expected_files)
                 for path in [output, *output.rglob("*")]:
                     self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o700 if path.is_dir() else 0o600)
@@ -236,6 +243,104 @@ class FleetNetworkTests(unittest.TestCase):
                     result = subprocess.run(["/sbin/pfctl", "-n", "-a", "dev-server", "-f", anchor],
                                             capture_output=True, text=True)
                     self.assertEqual(result.returncode, 0, result.stderr)
+
+    @unittest.skipUnless(shutil.which("ssh"), "requires openssh client")
+    def test_ssh_configs_follow_grants_and_parse_with_openssh(self):
+        value = bindings(with_air=True)
+        output, _ = self.render_ok(value, "ssh-check")
+        self.assertFalse((output / "devbox").exists())
+        self.assertFalse((output / "phone").exists())
+        expected_targets = {
+            "macbook": {
+                "routes": ("desktop", "devbox", "arch"),
+                "identity": "~/.ssh/id_ed25519",
+                "agent": None,
+                "add_keys": {"no", "false"},
+            },
+            "air": {
+                "routes": ("macbook", "desktop", "devbox", "arch"),
+                "identity": "~/.ssh/id_ed25519",
+                "agent": None,
+                "add_keys": {"no", "false"},
+            },
+            "desktop": {
+                "routes": ("macbook", "devbox"),
+                "identity": "~/.ssh/id_ed25519_fleet",
+                "agent": f"/run/user/{os.getuid()}/ssh-agent.socket",
+                "add_keys": {"yes", "true"},
+            },
+            "arch": {
+                "routes": ("macbook", "devbox"),
+                "identity": "~/.ssh/id_ed25519_fleet",
+                "agent": None,
+                "add_keys": {"no", "false"},
+            },
+        }
+        host_meta = {
+            "macbook": (("pro", "macbook"), "nnandal", "macbook", []),
+            "desktop": (("desktop",), "nnandal", "desktop", []),
+            "devbox": (("dev-server", "devbox"), "niels", "dev-server", ["SKIDBLADNIR_CONNECTION"]),
+            "arch": (("huawei", "arch"), "nnandal", "huawei", []),
+        }
+        for client, expect in expected_targets.items():
+            path = output / client / "ssh-fleet.conf"
+            text = path.read_text()
+            self.assertNotIn("Host air", text)
+            for peer, (aliases, user, key_alias, send_env) in host_meta.items():
+                for alias in aliases:
+                    with self.subTest(client=client, alias=alias):
+                        result = subprocess.run(["ssh", "-G", "-F", str(path), alias],
+                                                stdin=subprocess.DEVNULL, capture_output=True, text=True)
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        parsed = {}
+                        for line in result.stdout.splitlines():
+                            k, _, v = line.partition(" ")
+                            parsed.setdefault(k, []).append(v)
+                        if peer in expect["routes"]:
+                            self.assertEqual(parsed["hostname"], [value["hosts"][peer]])
+                            self.assertEqual(parsed["user"], [user])
+                            self.assertEqual(parsed["hostkeyalias"], [key_alias])
+                            self.assertIn(expect["identity"], parsed["identityfile"])
+                            self.assertEqual(parsed["identitiesonly"], ["yes"])
+                            self.assertEqual(parsed["stricthostkeychecking"], ["true"])
+                            self.assertEqual(parsed["forwardagent"], ["no"])
+                            self.assertEqual(len(parsed["addkeystoagent"]), 1)
+                            self.assertIn(parsed["addkeystoagent"][0], expect["add_keys"])
+                            if expect["agent"]:
+                                self.assertEqual(parsed["identityagent"], [expect["agent"]])
+                            else:
+                                self.assertNotIn("identityagent", parsed)
+                            if send_env:
+                                self.assertEqual(parsed.get("sendenv"), send_env)
+                            else:
+                                self.assertNotIn("sendenv", parsed)
+                        else:
+                            self.assertEqual(parsed["hostname"], [alias])
+
+    def test_invalid_ssh_fleet_spec_is_rejected(self):
+        source = ROOT / "assets/security/fleet.json"
+        cases = [
+            lambda s: s["sshHosts"]["desktop"]["aliases"].append("pro"),
+            lambda s: s["sshHosts"]["macbook"].update({"user": "bad user"}),
+            lambda s: s["sshClients"]["desktop"].update({"identityAgent": "/run/user/%h/sock"}),
+            lambda s: s["sshClients"]["desktop"].update({"addKeysToAgent": "yes"}),
+            lambda s: s["sshHosts"].pop("arch"),
+            lambda s: s["sshHosts"].update({"air": {"aliases": ["air"], "user": "nnandal", "hostKeyAlias": "air"}}),
+        ]
+        for index, mutate in enumerate(cases):
+            with self.subTest(case=index):
+                sandbox = self.directory / f"bad-ssh-{index}"
+                renderer = sandbox / "scripts" / RENDER.name
+                renderer.parent.mkdir(parents=True)
+                shutil.copyfile(RENDER, renderer)
+                spec = json.loads(source.read_text())
+                mutate(spec)
+                changed = sandbox / "assets/security/fleet.json"
+                changed.parent.mkdir(parents=True)
+                changed.write_text(json.dumps(spec))
+                result, output = self.render(bindings(), name=f"bad-out-{index}", renderer=renderer)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertFalse(output.exists())
 
 
 if __name__ == "__main__":

@@ -2,8 +2,9 @@
 
 | run on | commands | remote account |
 | --- | --- | --- |
-| macbook | `mosh desktop`, `mosh dev-server` | `nnandal` on desktop, `niels` on dev-server |
-| desktop | `mosh macbook`, `mosh dev-server` | `nnandal` on macbook, `niels` on dev-server |
+| pro (`macbook`) | `mosh desktop`, `mosh dev-server` | `nnandal` on desktop, `niels` on dev-server |
+| desktop | `mosh pro` (or `mosh macbook`), `mosh dev-server` | `nnandal` on pro, `niels` on dev-server |
+| air | `mosh pro`, `mosh desktop`, `mosh dev-server`, `mosh huawei` | `nnandal` on pro/desktop/huawei, `niels` on dev-server |
 
 each route uses native ssh on tcp `22` to start `mosh-server`, then udp `60000–61000` for the terminal. workstation apply installs mosh and the workstation firewalls. devbox apply installs mosh and admits traffic on `tailscale0`. the stock arch installer generates the desktop's declared `en_US.UTF-8` locale.
 
@@ -73,17 +74,21 @@ reviewed artifacts privately and publish `tailnet-policy.hujson` through the
 tailscale admin console. the provider evaluates the native tests when saving.
 
 ```sh
-install -d -m 0700 "$network/macbook"
+install -d -m 0700 "$network/macbook" "$network/air" "$network/desktop" "$network/arch"
 install -m 0600 "$scratch/enrolled/tailnet-policy.hujson" "$network/tailnet-policy.hujson"
 install -m 0600 "$scratch/enrolled/macbook/macos.pf.conf" "$network/macbook/macos.pf.conf"
+install -m 0600 "$scratch/enrolled/macbook/ssh-fleet.conf" "$network/macbook/ssh-fleet.conf"
 ```
 
-when enrolled, copy `enrolled/air/macos.pf.conf` to
-`~/.config/fleet-security/air/macos.pf.conf` on the air using the same private
-permissions. keep the bindings and reviewed artifacts in a private backup.
-run `./workstation apply` at each mac's console to cross-check its live
-tailscale addresses and install the anchor. apply on arch to admit the air's
-mosh traffic in the huawei's tailnet zone.
+copy each target's rendered `ssh-fleet.conf` (and `air/macos.pf.conf` for the
+air) to `~/.config/fleet-security/<target>/` on that workstation using mode
+`0600`. keep the bindings and reviewed artifacts in a private backup. run
+`./workstation apply` on each workstation to install `~/.ssh/config.d/00-fleet`
+(giving every machine consistent `pro`, `desktop`, `dev-server`, and `huawei`
+aliases with `StrictHostKeyChecking yes` and canonical `HostKeyAlias` values),
+and on each mac to cross-check its live tailscale addresses and install its pf
+anchor. apply on arch to admit the air's mosh traffic in the huawei's tailnet
+zone.
 
 ## enroll the desktop ssh key
 

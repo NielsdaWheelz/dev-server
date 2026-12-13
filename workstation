@@ -192,6 +192,7 @@ workstation_stage_declared_inputs() {
     personal_macos_stage_firewall "$workstation_target" "$workstation_declared_stage/assets/security" \
       /etc/pf.anchors/dev-server || return 1
   fi
+  dotfiles_stage_ssh_fleet "$workstation_target" "$workstation_declared_stage/assets/security" || return 1
   # shellcheck source=lib/ai-tools.sh
   source "$workstation_declared_stage/lib/ai-tools.sh"
   # shellcheck source=lib/memory.sh

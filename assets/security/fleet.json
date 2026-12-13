@@ -72,5 +72,44 @@
       "users": ["root"]
     }
   ],
-  "nodeAttrs": []
+  "nodeAttrs": [],
+  "sshHosts": {
+    "macbook": {
+      "aliases": ["pro", "macbook"],
+      "user": "nnandal",
+      "hostKeyAlias": "macbook"
+    },
+    "desktop": {
+      "aliases": ["desktop"],
+      "user": "nnandal",
+      "hostKeyAlias": "desktop"
+    },
+    "devbox": {
+      "aliases": ["dev-server", "devbox"],
+      "user": "niels",
+      "hostKeyAlias": "dev-server",
+      "sendEnv": ["SKIDBLADNIR_CONNECTION"]
+    },
+    "arch": {
+      "aliases": ["huawei", "arch"],
+      "user": "nnandal",
+      "hostKeyAlias": "huawei"
+    }
+  },
+  "sshClients": {
+    "macbook": {
+      "identityFile": "~/.ssh/id_ed25519"
+    },
+    "air": {
+      "identityFile": "~/.ssh/id_ed25519"
+    },
+    "desktop": {
+      "identityFile": "~/.ssh/id_ed25519_fleet",
+      "identityAgent": "/run/user/%i/ssh-agent.socket",
+      "addKeysToAgent": true
+    },
+    "arch": {
+      "identityFile": "~/.ssh/id_ed25519_fleet"
+    }
+  }
 }
