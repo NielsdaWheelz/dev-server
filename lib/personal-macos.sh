@@ -2,6 +2,77 @@
 
 personal_macos_desktop_deferred=0
 
+personal_macos_select_target() {
+  [[ "$(uname -s 2>/dev/null)" == Darwin ]] || { printf '%s\n' 'macos target selection requires darwin' >&2; return 1; }
+  command -v python3 >/dev/null 2>&1 || { printf '%s\n' 'macos target selection requires python3' >&2; return 1; }
+
+  python3 - <<'PYTARGET'
+import os
+import plistlib
+import re
+import stat
+import subprocess
+
+uuid = r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}"
+try:
+    output = subprocess.run(
+        ["/usr/sbin/ioreg", "-a", "-rd1", "-c", "IOPlatformExpertDevice"],
+        capture_output=True, check=True,
+    ).stdout
+except (OSError, subprocess.CalledProcessError):
+    raise SystemExit("could not read IOPlatformUUID from ioreg")
+
+try:
+    devices = plistlib.loads(output)
+except Exception:
+    raise SystemExit("ioreg reported an invalid plist")
+if not isinstance(devices, list) or len(devices) != 1 or not isinstance(devices[0], dict):
+    raise SystemExit("ioreg must report exactly one platform device")
+live = devices[0].get("IOPlatformUUID")
+if not isinstance(live, str) or not re.fullmatch(uuid, live):
+    raise SystemExit("ioreg reported an invalid IOPlatformUUID")
+
+try:
+    dir_fd = os.open("/etc/dev-server", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        info = os.fstat(dir_fd)
+        if not stat.S_ISDIR(info.st_mode):
+            raise SystemExit("/etc/dev-server must be a directory")
+        if (info.st_uid, info.st_gid) != (0, 0) or info.st_mode & 0o022:
+            raise SystemExit("/etc/dev-server must be owned by root:wheel and writable only by root")
+
+        # Open without blocking so fstat can reject a FIFO as well.
+        file_fd = os.open("workstation-id", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dir_fd)
+        try:
+            info = os.fstat(file_fd)
+            if not stat.S_ISREG(info.st_mode):
+                raise SystemExit("workstation-id must be a regular file")
+            if (info.st_uid, info.st_gid) != (0, 0) or stat.S_IMODE(info.st_mode) != 0o644:
+                raise SystemExit("workstation-id must be owned by root:wheel with mode 0644")
+            if info.st_size > 256:
+                raise SystemExit("workstation-id exceeds 256 bytes")
+            content = os.read(file_fd, 257)
+        finally:
+            os.close(file_fd)
+    finally:
+        os.close(dir_fd)
+    if len(content) > 256:
+        raise SystemExit("workstation-id exceeds 256 bytes")
+    entry = content.decode("utf-8")
+except OSError as error:
+    raise SystemExit(f"{error.filename or 'workstation-id'}: {error.strerror}")
+except UnicodeError:
+    raise SystemExit("workstation-id must be valid utf-8")
+
+binding = re.fullmatch(r"(macbook|air) (" + uuid + r")\n?", entry)
+if not binding:
+    raise SystemExit("workstation-id must contain one macbook or air target and its UUID")
+if binding[2].lower() != live.lower():
+    raise SystemExit("workstation-id UUID does not match this mac's IOPlatformUUID")
+print(binding[1])
+PYTARGET
+}
+
 # Select the private anchor before any host mutation. The account-side policy is
 # published separately by the operator from this same private directory.
 personal_macos_stage_firewall() {

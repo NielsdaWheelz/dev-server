@@ -1,7 +1,8 @@
 # dev-server
 
-one-user host configuration for `macbook`, the huawei laptop `arch`, the
-gaming workstation [`desktop`](docs/desktop.md), and the hetzner `devbox`.
+one-user host configuration for the macbook pro `macbook`, the macbook air
+`air`, the huawei laptop `arch`, the gaming workstation
+[`desktop`](docs/desktop.md), and the hetzner `devbox`.
 
 nexus and jarvis run on devbox.
 
@@ -76,7 +77,69 @@ through their native commands.
 
 ## workstation
 
-macos needs homebrew and the app store tailscale app, installed and signed in.
+### commission a macos target
+
+once at the mac's console, set `target` to `macbook` on the pro or `air` on the
+air. write the live `<target> <IOPlatformUUID>` binding as `root:wheel` with mode
+`0644`.
+
+```sh
+(
+  set -eu
+  target=CHANGE_ME  # set to macbook or air
+  case "$target" in
+    macbook|air) ;;
+    *) printf '%s\n' 'set target to macbook or air' >&2; exit 1 ;;
+  esac
+  uuid="$(python3 - <<'PY'
+import plistlib
+import re
+import subprocess
+
+try:
+    output = subprocess.check_output(
+        ["/usr/sbin/ioreg", "-a", "-rd1", "-c", "IOPlatformExpertDevice"],
+        stderr=subprocess.DEVNULL,
+    )
+    devices = plistlib.loads(output)
+except Exception:
+    raise SystemExit("could not read macos hardware identity")
+if not isinstance(devices, list) or len(devices) != 1 or not isinstance(devices[0], dict):
+    raise SystemExit("ioreg must report exactly one platform device")
+uuid = devices[0].get("IOPlatformUUID")
+if not isinstance(uuid, str) or not re.fullmatch(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", uuid):
+    raise SystemExit("ioreg reported an invalid IOPlatformUUID")
+print(uuid)
+PY
+  )"
+  tmp="$(mktemp)"
+  trap 'rm -f "$tmp"' EXIT
+  printf '%s %s\n' "$target" "$uuid" >"$tmp"
+
+  dir=/etc/dev-server
+  binding="$dir/workstation-id"
+  if [ -L "$dir" ]; then
+    printf '%s\n' '/etc/dev-server must be a real directory' >&2
+    exit 1
+  fi
+  sudo /usr/bin/install -d -o root -g wheel -m 0755 "$dir"
+  if [ -L "$binding" ] || { [ -e "$binding" ] && [ ! -f "$binding" ]; }; then
+    printf '%s\n' 'workstation-id must be a regular file or absent' >&2
+    exit 1
+  fi
+  sudo /usr/bin/install -S -o root -g wheel -m 0644 "$tmp" "$binding"
+  ./workstation target
+)
+```
+
+commission a replacement at its own console with its own live uuid. apply
+rejects an invalid or mismatched binding before staging. on `air`, apply exits
+`2` (`ACTION`) before staging until [air provisioning](docs/issues/macbook-air-enrollment.md)
+lands.
+
+### packages and configuration
+
+`macbook` needs homebrew and the app store tailscale app, installed and signed in.
 linux targets the owned huawei laptop and gigabyte tower. clean installs use
 stock arch and pacman. the older huawei endeavouros install still uses pacman
 and yay until the reinstall. workstations need git, curl, python 3, tmux,
@@ -107,7 +170,7 @@ credentials fail before host changes. no passwordless sudo is granted.
 
 arch `apply` performs a full `pacman -Syu` with the declared packages before
 reconciling the aur manifest. this avoids unsupported partial upgrades.
-macos `apply` refreshes homebrew metadata and upgrades declared formulae and
+`macbook` apply refreshes homebrew metadata and upgrades declared formulae and
 casks. the app store tailscale app remains separately owned: apply verifies
 and optionally starts it, but never installs, updates, replaces, or signs in to it.
 
