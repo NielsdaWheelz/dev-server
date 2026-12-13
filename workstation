@@ -41,11 +41,17 @@ usage() {
 }
 
 workstation_select_target() {
+  local operator
   case "$(uname -s)" in
   Darwin)
     workstation_platform=macos
-    workstation_target=macbook
-    workstation_manifests=(packages/Brewfile)
+    workstation_target="$(personal_macos_select_target)" || exit 1
+    operator="$(id -un)" && [[ "$operator" == nnandal ]] || die 'run workstation as the operator nnandal'
+    case "$workstation_target" in
+    macbook) workstation_manifests=(packages/Brewfile) ;;
+    air) workstation_manifests=() ;;
+    *) die "unsupported workstation target: $workstation_target" ;;
+    esac
     # shellcheck source=lib/packages-macos.sh
     source "$base_dir/lib/packages-macos.sh"
     ;;
@@ -66,7 +72,7 @@ workstation_select_target() {
     else
       die 'workstation apply supports only the owned arch laptop and desktop'
     fi
-    [[ "$(id -un)" == nnandal ]] || die 'run workstation apply as the operator nnandal'
+    operator="$(id -un)" && [[ "$operator" == nnandal ]] || die 'run workstation apply as the operator nnandal'
     # shellcheck source=lib/packages-arch.sh
     source "$base_dir/lib/packages-arch.sh"
     ;;
@@ -102,7 +108,8 @@ workstation_snapshot() {
 
   agy_input="$(skidbladnir_agy_input "$root")" || return 1
   if [[ -n "$agy_input" ]]; then private_inputs+=("$agy_input"); fi
-  dev_server_declared_snapshot "$root" lib assets "${workstation_manifests[@]}" "${private_inputs[@]}"
+  dev_server_declared_snapshot "$root" lib assets ${workstation_manifests[@]+"${workstation_manifests[@]}"} \
+    ${private_inputs[@]+"${private_inputs[@]}"}
 }
 
 workstation_cleanup_on_exit() {
@@ -235,7 +242,6 @@ workstation_prepare_arch_sudo() {
 }
 
 workstation_preflight() {
-  workstation_select_target
   workstation_stage_declared_inputs
   if [[ "$workstation_platform" == arch ]]; then
     if ((workstation_stock_linux)); then
@@ -248,6 +254,13 @@ workstation_preflight() {
 }
 
 workstation_apply() {
+  workstation_select_target
+  if [[ "$workstation_target" == air ]]; then
+    render_result ACTION air 'air apply is not provisioned yet; macos targets are split to keep pro inputs isolated'
+    finish_results air
+    return $?
+  fi
+
   local memory_status status ai_status=0 before_pending account
   skidbladnir_release_pin >/dev/null || return "$?"
   trap workstation_cleanup_on_exit EXIT
@@ -277,6 +290,7 @@ workstation_apply() {
     ;;
   desktop) personal_desktop_apply ;;
   macbook) personal_macos_apply ;;
+  *) die "unsupported workstation target: $workstation_target" ;;
   esac
   before_pending=$((dev_server_result_actions + dev_server_result_deferrals))
   account="$(skidbladnir_agy_input "$workstation_declared_stage")" || return 1

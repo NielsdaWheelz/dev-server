@@ -1,7 +1,7 @@
 # host configuration contract
 
-`dev-server` manages `macbook`, `arch` (huawei laptop), `desktop` (gigabyte
-tower) and `devbox` (hetzner).
+`dev-server` manages `macbook` (macbook pro), `air` (macbook air), `arch`
+(huawei laptop), `desktop` (gigabyte tower) and `devbox` (hetzner).
 its job is to install declared state, activate affected consumers, verify the
 critical result, and report mutations, deferrals, or required actions.
 
@@ -13,6 +13,7 @@ acceptance and cleanup.
 
 ```text
 ./workstation apply
+./workstation target
 ./devbox apply
 ./workstation {help|--help|-h}
 ./devbox {help|--help|-h}
@@ -24,6 +25,15 @@ working native claude is adopted without maintenance. there is no gateway-only,
 configuration-only, offline or separate upgrade command. only devbox receives
 skid's authoritative yaml; standalone skid owns uninstall. apply does not discard
 workers or install retired herdr runtime, hooks or gates.
+
+on macos, `workstation target` and `apply` require operator `nnandal` and
+`/etc/dev-server/workstation-id`, a `root:wheel` regular file with mode `0644`
+containing one `<target> <IOPlatformUUID>` line. at the console, create the
+directory with `sudo install -d -o root -g wheel -m 0755 /etc/dev-server` and
+write the target and the live uuid from `ioreg`. [commissioning commands](README.md#commission-a-macos-target).
+commission each replacement with its own live uuid. an invalid or mismatched
+binding fails before staging. `air` apply exits `2` (`ACTION`) before staging
+until air provisioning lands. `verify-mosh` requires the commissioned `macbook`.
 
 signed skid v0.24.2 and unified apply are deployed on macbook and devbox. their
 approved terminal cutovers are complete. memory profiles and collectors pass
