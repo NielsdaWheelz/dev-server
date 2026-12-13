@@ -32,8 +32,9 @@ containing one `<target> <IOPlatformUUID>` line. at the console, create the
 directory with `sudo install -d -o root -g wheel -m 0755 /etc/dev-server` and
 write the target and the live uuid from `ioreg`. [commissioning commands](README.md#commission-a-macos-target).
 commission each replacement with its own live uuid. an invalid or mismatched
-binding fails before staging. `air` apply exits `2` (`ACTION`) before staging
-until air provisioning lands. `verify-mosh` requires the commissioned `macbook`.
+binding fails before staging. `air` applies the shared cli and skid configuration
+with on-demand codex and deferred universal memory. `verify-mosh` requires the
+commissioned `macbook`.
 
 signed skid v0.24.2 and unified apply are deployed on macbook and devbox. their
 approved terminal cutovers are complete. memory profiles and collectors pass
@@ -83,31 +84,37 @@ when no deferral remains.
 
 ### private host ingress
 
-`assets/security/tailnet-policy.hujson` supplies the baseline device/port
-grants and native tests. the enrolled desktop's evaluated policy lives in
-`~/.config/fleet-security/desktop/tailnet-policy.hujson`.
-[`scripts/render-desktop-network`](scripts/render-desktop-network) reconstructs
-that policy and the mac pf anchor from the private host bindings. the administrator
-activates the chosen policy in tailscale. [desktop enrollment and verification](docs/desktop-mosh.md).
-devbox retains operator ssh and its declared private skid/memory
-routes; co-located nexus publishes neither api nor database host ports. skid
-retains its direct computer mesh and phone access on 8443.
-the two retired computers receive no grants and their membership is revoked.
+`assets/security/fleet.json` declares symbolic roles, grants and independent
+test expectations. [`scripts/render-fleet-network`](scripts/render-fleet-network)
+combines that spec with private `bindings.json` to emit the tailnet policy and
+per-mac pf anchors. the administrator reviews and activates the policy in
+tailscale. [schema and desktop policy migration](docs/desktop-mosh.md#render-and-activate-the-fleet-network).
+devbox retains operator ssh and private skid/memory routes. skid retains its
+direct computer mesh and phone access on 8443. the two retired computers
+receive no grants and their membership is revoked. air may initiate ssh, mosh
+and skid to the four fleet computers. it has zero inbound overlay grants.
 
 workstation apply installs key-only, non-root openssh for `nnandal`, preserving
 keys and required local forwarding. prove fresh operator-key login before
 activation; an encrypted but unloaded key is not proof of usable access.
 
 macos owns one pf anchor and its marked root hook before apple's filter anchor.
-apply stages `~/.config/fleet-security/desktop/macos.pf.conf` when present.
-otherwise it stages the tracked anchor after checking that the installed skid
-table has no additional peers. its static rules combine exact tailnet addresses with reverse-path checking,
-loopback/outbound state and required network control traffic. no utun number or
-polling daemon is used. the native boot helper owns one pf enable reference;
-ordinary changes reload only the owned anchor, without flushing states or apple
-rules. initial root loading is admitted only against the observed default root
-filter rules. the application firewall is also enabled. existing processes stay
-running; initial state creation can briefly retransmit existing connections.
+apply stages `~/.config/fleet-security/<target>/macos.pf.conf`. macbook can fall back
+to the legacy `desktop/` anchor, then to the tracked anchor if no installed skid
+peer would be lost. air requires its rendered anchor. before installing root
+files, apply requires the app store tailscale cli's live ipv4 and ipv6 addresses
+to match the anchor's local table exactly. macbook verifies effective ssh policy
+for one peer from each address family. air installs the same ssh policy and
+checks it and reports an action when remote login is on.
+
+the anchors preserve loopback, outbound state and required network control
+traffic. an optional per-mac airplay table enables the scoped wi-fi exception.
+macbook's reverse-path rule has an [xnu limitation](docs/issues/macos-pf-urpf-xnu.md)
+on ingress provenance. no utun number or polling daemon is used. the native
+boot helper owns one pf enable reference. digest, live rule text and live
+table-member drift reload only the owned anchor. initial root loading is
+admitted only against the observed default root filter rules. the application
+firewall is also enabled.
 
 arch owns the restrictive public zone and a public-to-docker deny policy,
 preserving host-local and inter-container traffic. native strict forward-port
@@ -145,6 +152,11 @@ boot. disk installation runs separately from apply. arch elevation uses
 `ARCH_PASS` through askpass, including yay. values come from the environment,
 literal ignored repo `.env`, or an interactive prompt. validate credentials
 before host changes.
+
+macos applies `packages/Brewfile` then the target layer after one homebrew
+metadata refresh. the shared layer supplies build dependencies for cold tmux
+bootstrap. an existing tmux is subject to pin verification and the quiet-window
+replacement contract.
 
 ansible owns ubuntu packages, privileged configuration, and native handlers.
 it consumes the staged controller closure and reports real changes. native
@@ -445,7 +457,9 @@ four cells of margin. the desktop usage band owns reset countdowns.
 the configured native machines are macbook, arch, desktop and devbox.
 each machine uses its own collector configuration and credentials. the
 installer verifies the collector declares the intended machine before applying
-its bundle. [desktop enrollment](README.md#enroll-the-desktop).
+its bundle. air stages and installs no bundle pending its own
+[memory enrollment](docs/issues/macbook-air-memory.md).
+[desktop enrollment](README.md#enroll-the-desktop).
 
 jarvis hosts the single archive/tree/view/search library and private memory
 server. dev-server owns its host configuration, not another server, corpus,

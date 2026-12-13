@@ -1,0 +1,213 @@
+#!/usr/bin/env python3
+"""render the fleet tailnet policy and enrolled mac anchors into a new directory."""
+
+import argparse
+import ipaddress
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+
+SPEC = Path(__file__).resolve().parents[1] / "assets/security/fleet.json"
+FAMILIES = {
+    "": ipaddress.ip_network("100.64.0.0/10"),
+    "-v6": ipaddress.ip_network("fd7a:115c:a1e0::/48"),
+}
+
+
+def unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate JSON key: {key}")
+        result[key] = value
+    return result
+
+
+def address(value):
+    if not isinstance(value, str) or "%" in value:
+        raise ValueError("expected an IP address string without a zone")
+    ip = ipaddress.ip_address(value)
+    if ip.version == 6 and ip.is_link_local and ip.packed[2:4] != b"\x00\x00":
+        raise ValueError("IPv6 link-local address has an embedded scope word")
+    return ip
+
+
+def read_bindings(spec, bindings):
+    if not isinstance(bindings, dict) or not {"hosts"} <= bindings.keys() <= {"hosts", "airplay"}:
+        raise ValueError("bindings must contain hosts and may contain airplay")
+    required = spec["peers"] + spec["clients"] + spec["retired"]
+    optional = spec["optionalClients"]
+    raw_hosts = bindings["hosts"]
+    if not isinstance(raw_hosts, dict):
+        raise ValueError("hosts must be an object")
+    unknown = raw_hosts.keys() - {name + suffix for name in required + optional for suffix in FAMILIES}
+    if unknown:
+        raise ValueError(f"unknown host bindings: {', '.join(sorted(unknown))}")
+    enrolled = required + [name for name in optional if any(name + s in raw_hosts for s in FAMILIES)]
+    hosts = {}
+    seen = set()
+    for name in enrolled:
+        for suffix, network in FAMILIES.items():
+            key = name + suffix
+            if key not in raw_hosts:
+                raise ValueError(f"missing host binding: {key}")
+            ip = address(raw_hosts[key])
+            if ip not in network or ip in seen:
+                raise ValueError(f"{key} needs a distinct tailnet address in {network}")
+            seen.add(ip)
+            hosts[key] = str(ip)
+
+    macs = [name for name in ("macbook", "air") if name in enrolled]
+    raw_airplay = bindings.get("airplay", {})
+    if not isinstance(raw_airplay, dict) or raw_airplay.keys() - set(macs):
+        raise ValueError("airplay must be an object keyed by enrolled mac targets")
+    airplay = {}
+    for mac in macs:
+        values = raw_airplay.get(mac, [])
+        if not isinstance(values, list):
+            raise ValueError(f"airplay.{mac} must be a list of IP addresses")
+        ips = [address(value) for value in values]
+        if len(ips) != len(set(ips)):
+            raise ValueError(f"airplay.{mac} needs distinct IP addresses")
+        airplay[mac] = [str(ip) for ip in sorted(ips, key=lambda ip: (ip.version, int(ip)))]
+    return enrolled, hosts, airplay
+
+
+def policy_tests(spec, enrolled):
+    # Expectations are independent of the grants and PF rules emitted below.
+    probes = {
+        "tcp": {22: "tcp:22", 443: None, 5432: None, 8443: "tcp:8443", 60000: None, 61000: None},
+        "udp": {22: None, 8443: None, 59999: None, 60000: "udp:60000-61000",
+                61000: "udp:60000-61000", 61001: None},
+    }
+    tags = list(spec["tagOwners"])
+    for source in enrolled + tags:
+        for suffix in (FAMILIES if source in enrolled else ("",)):
+            for proto, ports in probes.items():
+                test = {"src": source + suffix, "proto": proto, "accept": [], "deny": []}
+                for destination in enrolled + tags:
+                    aliases = ([destination] if destination in tags else
+                               [destination + s for s in (FAMILIES if source in tags else (suffix,))])
+                    for port, service in ports.items():
+                        allowed = destination in spec["testAccept"].get(service, {}).get(source, [])
+                        if source != destination or allowed:
+                            test["accept" if allowed else "deny"].extend(f"{alias}:{port}" for alias in aliases)
+                yield {key: value for key, value in test.items() if value}
+
+
+def mac_anchor(mac, grants, hosts, airplay):
+    services = {
+        "ssh": ("tcp:22", "tcp", "22 flags S/SA"),
+        "mosh": ("udp:60000-61000", "udp", "60000:61000"),
+        "skid": ("tcp:8443", "tcp", "8443 flags S/SA"),
+    }
+    sources = {
+        table: {source for grant in grants if mac in grant["dst"] and service in grant["ip"]
+                for source in grant["src"]}
+        for table, (service, _, _) in services.items()
+    }
+    if not sources["mosh"] <= sources["ssh"]:
+        raise ValueError(f"{mac} mosh sources must also have ssh access")
+    if mac == "air" and any(sources.values()):
+        raise ValueError("air must have no inbound overlay services")
+
+    tables = {"local": [hosts[mac + s] for s in FAMILIES]}
+    for table, peers in sources.items():
+        if any(peer + suffix not in hosts for peer in peers for suffix in FAMILIES):
+            raise ValueError(f"{mac} {table} sources must have address bindings")
+        tables[table] = [hosts[peer + suffix] for peer in sorted(peers) for suffix in FAMILIES]
+    tables["airplay"] = airplay
+    rules = ["# generated by scripts/render-fleet-network"]
+    for table, members in tables.items():
+        contents = ", ".join(members)
+        rules.append(f"table <dev_server_{table}> const persist {{ {contents + ' ' if contents else ''}}}")
+    rules.extend([
+        "",
+        "pass quick on lo0 all",
+        "pass out proto tcp all flags any keep state",
+        "pass out all keep state",
+        "",
+    ])
+    if any(sources.values()):
+        rules.append("block in quick from urpf-failed to <dev_server_local>")
+        for table, (_, proto, port) in services.items():
+            if sources[table]:
+                rules.append(f"pass in quick proto {proto} from <dev_server_{table}> "
+                             f"to <dev_server_local> port {port} keep state")
+        rules.append("")
+    if airplay:
+        rules.extend([
+            "pass in quick on en0 inet proto udp from (en0:network) port 5353 to { 224.0.0.251, (en0) } port 5353",
+            "pass in quick on en0 inet6 proto udp from { (en0:network), fe80::/10 } port 5353 to { ff02::fb, (en0), fe80::/10 } port 5353",
+            "pass in quick on en0 proto udp from <dev_server_airplay> to { (en0), fe80::/10 }",
+            "",
+        ])
+    rules.extend([
+        "pass in quick inet proto udp from any port 67 to any port 68",
+        "pass in quick inet6 proto udp from fe80::/10 port 547 to any port 546",
+        "pass in quick inet6 proto ipv6-icmp icmp6-type { unreach, toobig, timex, paramprob, routersol, routeradv, neighbrsol, neighbradv }",
+        "block in quick all",
+    ])
+    return "\n".join(rules) + "\n"
+
+
+def render(spec, bindings):
+    enrolled, hosts, airplay = read_bindings(spec, bindings)
+    tags = spec["tagOwners"]
+    grants = [grant for grant in spec["grants"] if all(
+        role in enrolled or role in tags for role in grant["src"] + grant["dst"]
+    )]
+
+    def expand(roles):
+        return [alias for role in roles for alias in ([role] if role in tags else [role + s for s in FAMILIES])]
+
+    policy = {
+        "hosts": hosts,
+        "tagOwners": tags,
+        "grants": [{"src": expand(grant["src"]), "dst": expand(grant["dst"]), "ip": grant["ip"]}
+                   for grant in grants],
+        "ssh": spec["ssh"],
+        "nodeAttrs": spec["nodeAttrs"],
+        "tests": list(policy_tests(spec, enrolled)),
+    }
+    files = {"tailnet-policy.hujson": json.dumps(policy, indent=2) + "\n"}
+    for mac, receivers in airplay.items():
+        files[f"{mac}/macos.pf.conf"] = mac_anchor(mac, grants, hosts, receivers)
+    return files
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("bindings", type=Path, help="private fleet bindings.json")
+    parser.add_argument("output", type=Path, help="new directory for review")
+    args = parser.parse_args()
+    try:
+        files = render(json.loads(SPEC.read_text()), json.loads(args.bindings.read_text(), object_pairs_hook=unique_object))
+        if args.output.exists() or args.output.is_symlink():
+            raise ValueError("choose a new output directory")
+        os.umask(0o077)
+        with tempfile.TemporaryDirectory(dir=args.output.parent) as tmp:
+            stage = Path(tmp) / "fleet"
+            stage.mkdir(mode=0o700)
+            for name, contents in files.items():
+                path = stage / name
+                if path.parent != stage:
+                    path.parent.mkdir(mode=0o700, exist_ok=True)
+                path.write_text(contents)
+                path.chmod(0o600)
+                if sys.platform == "darwin" and path.suffix == ".conf":
+                    result = subprocess.run(["/sbin/pfctl", "-n", "-a", "dev-server", "-f", path],
+                                            capture_output=True, text=True)
+                    if result.returncode:
+                        raise ValueError(f"invalid {name}: {result.stderr.strip()}")
+            stage.rename(args.output)
+    except (OSError, ValueError) as exc:
+        parser.exit(1, f"{parser.prog}: {exc}\n")
+
+
+if __name__ == "__main__":
+    main()

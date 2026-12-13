@@ -115,6 +115,14 @@ class AgyFleetTests(unittest.TestCase):
             self.enroll()
         self.assertEqual(self.settings.read_bytes(), conflict)
 
+    def test_air_admits_the_local_operator(self):
+        with self.assertRaisesRegex(ValueError, "requires the nnandal login"):
+            self.enroll(target="air", user="niels")
+        self.assertFalse(self.marker.exists())
+        self.assertEqual(self.enroll(target="air"), "changed")
+        self.assertEqual(self.marker.read_text(), ACCOUNT + "\n")
+        self.assertEqual(self.enroll(target="air"), "")
+
     def test_observer_readiness_checks_current_receipt_and_status_line(self):
         skid = self.home / ".local/bin/skid"
         skid.parent.mkdir(parents=True)

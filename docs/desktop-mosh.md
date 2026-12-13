@@ -7,39 +7,81 @@
 
 each route uses native ssh on tcp `22` to start `mosh-server`, then udp `60000–61000` for the terminal. workstation apply installs mosh and the workstation firewalls. devbox apply installs mosh and admits traffic on `tailscale0`. the stock arch installer generates the desktop's declared `en_US.UTF-8` locale.
 
-on a fresh mac, enable remote login for `nnandal`. allow incoming connections to `mosh-server` if the mac application firewall prompts. after a homebrew upgrade, check the current binary with `/usr/libexec/ApplicationFirewall/socketfilterfw --getappblocked "$(command -v mosh-server)"`.
+on the pro, enable remote login for `nnandal`. allow incoming connections to
+`mosh-server` if the application firewall prompts. after a homebrew upgrade,
+check the current binary with
+`/usr/libexec/ApplicationFirewall/socketfilterfw --getappblocked "$(command -v mosh-server)"`.
+the air uses mosh outbound to macbook, arch, desktop and devbox. keep remote
+login off on the air.
 
-## restore the network
+## render and activate the fleet network
 
-the mac keeps its enrolled policy and pf anchor in `~/.config/fleet-security/desktop/`. restore those two private files from backup if the device addresses still match. to reconstruct them, run the following commands from the repository root on the mac.
+keep private `bindings.json` in `~/.config/fleet-security/` on the policy
+administrator's mac. to migrate, seed a fresh file from the enrolled desktop
+policy. in the editor, preserve any existing air address pair and airplay
+lists. add the air's pair if enrolled. if the old policy lacks airplay lists,
+copy desired receiver addresses from the legacy mac anchor or leave the
+lists empty.
 
 ```sh
-umask 077
-network="$HOME/.config/fleet-security/desktop"
+network="$HOME/.config/fleet-security"
+(
+  set -eu
+  umask 077
+  binding="$network/bindings.json"
+  if [ -e "$binding" ] || [ -L "$binding" ]; then
+    printf '%s\n' 'bindings.json already exists, edit it directly' >&2
+    exit 1
+  fi
+  candidate=$(mktemp "$network/.bindings.XXXXXX")
+  trap 'rm -f "$candidate"' EXIT
+  jq -e 'select((.hosts | type) == "object") | {hosts, airplay: (.airplay // {})}' \
+    "$network/desktop/tailnet-policy.hujson" > "$candidate"
+  "${EDITOR:-vi}" "$candidate"
+  jq -es 'length == 1 and (.[0] | (.hosts | type) == "object"
+    and ((has("airplay") | not) or (.airplay | type) == "object")
+    and (.hosts | has("air") == has("air-v6")))' "$candidate" >/dev/null
+  chmod 0600 "$candidate"
+  python3 -c 'import os, sys; os.link(sys.argv[1], sys.argv[2])' "$candidate" "$binding"
+)
+```
+
+on first enrollment, start with `{"hosts": {}}` and fill in the addresses.
+`hosts` requires `macbook`, `arch`, `desktop`, `devbox`, `phone`,
+`retired-skq` and `retired-desktop`, each paired with a `-v6` key.
+bind `air` and `air-v6` together when enrolled. ipv4 addresses belong to
+`100.64.0.0/10` and ipv6 addresses to `fd7a:115c:a1e0::/48`. confirm current
+bindings with `tailscale ip -4` and `tailscale ip -6`. retain the retired pairs
+from the previous policy. addresses must be unique and have no zone suffixes
+or embedded ipv6 link-local scope words.
+
+the optional `airplay` object maps each enrolled mac target to a list of
+distinct receiver ip addresses. copy the pro's receiver addresses from its
+legacy anchor if that exception is still needed. an empty or omitted receiver
+list disables the airplay and mdns rules on that mac.
+
+```sh
 scratch=$(mktemp -d)
-jq '.hosts' "$network/tailnet-policy.hujson" > "$scratch/hosts.json"
+scripts/render-fleet-network "$network/bindings.json" "$scratch/enrolled"
 ```
 
-for first enrollment, take `.hosts` from `assets/security/tailnet-policy.hujson` instead. add `desktop` and `desktop-v6` and confirm every binding. use `tailscale ip -4` and `tailscale ip -6` on the enrolled machines. the huawei is `arch` and hetzner is `devbox`. the huawei's re-enrollment changed both of its addresses. preserve both retired device pairs. keep the evaluated addresses private.
+review the rendered grants, bindings and ipv4/ipv6 tests against the current
+tailnet policy. review each mac anchor against its intended ingress. save the
+reviewed artifacts privately and publish `tailnet-policy.hujson` through the
+tailscale admin console. the provider evaluates the native tests when saving.
 
 ```sh
-scripts/render-desktop-network "$scratch/hosts.json" "$scratch/enrolled"
-/sbin/pfctl -n -a dev-server -f "$scratch/enrolled/macos.pf.conf"
+install -d -m 0700 "$network/macbook"
+install -m 0600 "$scratch/enrolled/tailnet-policy.hujson" "$network/tailnet-policy.hujson"
+install -m 0600 "$scratch/enrolled/macbook/macos.pf.conf" "$network/macbook/macos.pf.conf"
 ```
 
-compare the generated grants, bindings and tests with the live tailscale policy, and the anchor with the installed mac rules. carry forward any separately managed changes before publishing. the renderer writes only the review directory. after review, save the two private inputs and back them up.
-
-```sh
-install -d -m 0700 "$network"
-install -m 0600 "$scratch/enrolled/tailnet-policy.hujson" "$scratch/enrolled/macos.pf.conf" "$network/"
-```
-
-publish the reviewed policy in the tailscale admin console's json editor. run `./workstation apply` on the mac to install and activate its anchor. for a firewall-only update on an already managed mac, install the private anchor and call the installed loader.
-
-```sh
-sudo install -o root -g wheel -m 0644 "$network/macos.pf.conf" /etc/pf.anchors/dev-server &&
-  sudo /usr/local/libexec/dev-server-macos-firewall
-```
+when enrolled, copy `enrolled/air/macos.pf.conf` to
+`~/.config/fleet-security/air/macos.pf.conf` on the air using the same private
+permissions. keep the bindings and reviewed artifacts in a private backup.
+run `./workstation apply` at each mac's console to cross-check its live
+tailscale addresses and install the anchor. apply on arch to admit the air's
+mosh traffic in the huawei's tailnet zone.
 
 ## enroll the desktop ssh key
 

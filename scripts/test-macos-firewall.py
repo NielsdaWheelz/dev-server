@@ -34,15 +34,20 @@ class FirewallTests(unittest.TestCase):
         self.config = self.directory / "pf.conf"
         self.config.write_text(APPLE_CONFIG)
         self.rules = self.directory / "anchor"
-        self.rules.write_text("pass in quick all\n")
-        identity = self.directory / "identity"
-        identity.write_text(hashlib.sha256(self.rules.read_bytes()).hexdigest() + "\n")
+        self.rules.write_text(
+            "table <dev_server_local> const persist { 100.64.42.1, fd7a:115c:a1e0::1 }\n"
+            "table <dev_server_ssh> const persist { }\n"
+            "pass in quick all\n"
+        )
+        self.identity = self.directory / "identity"
+        self.identity.write_text(hashlib.sha256(self.rules.read_bytes()).hexdigest() + "\n")
         reference = self.directory / "reference"
         reference.write_text("123\n")
-        self.state = {"root": APPLE_ROOT, "root_loads": 0, "anchor_loads": 0}
+        self.tables = {"dev_server_local": ["fd7a:115c:a1e0::1", "100.64.42.1"], "dev_server_ssh": []}
+        self.state = {"root": APPLE_ROOT, "root_loads": 0, "anchor_loads": 0, "tables": self.tables.copy()}
         self.state_file = self.directory / "state.json"
         fake = self.directory / "pfctl.py"
-        fake.write_text('''import json, pathlib, sys
+        fake.write_text('''import json, pathlib, re, sys
 p = pathlib.Path(sys.argv[1])
 state = json.loads(p.read_text())
 args = sys.argv[2:]
@@ -53,7 +58,7 @@ elif args[:2] == ["-n", "-f"]:
 elif args[0] == "-n":
     pass
 elif args[0] == "-nv":
-    print("pass in quick all")
+    print(pathlib.Path(args[-1]).read_text().replace(",", ""), end="")
 elif args[0] == "-f":
     state["root_loads"] += 1
     if not state.get("ignore_hook"):
@@ -65,6 +70,17 @@ elif args == ["-a", "dev-server", "-sr"]:
     print("pass in quick all")
 elif args[:3] == ["-a", "dev-server", "-f"]:
     state["anchor_loads"] += 1
+    if not state.get("ignore_tables"):
+        state["tables"] = {
+            name: members.split()
+            for name, members in re.findall(
+                r"table <(\\w+)> const persist \\{([^}]+)\\}", pathlib.Path(args[-1]).read_text().replace(",", "")
+            )
+        }
+elif args[:3] == ["-a", "dev-server", "-t"] and args[4:] == ["-T", "show"]:
+    if args[3] not in state["tables"]: sys.exit(1)
+    for address in state["tables"][args[3]]:
+        print("   " + address)
 elif args == ["-s", "References"]:
     print("123")
 elif args == ["-s", "info"]:
@@ -81,7 +97,7 @@ p.write_text(json.dumps(state))
         for original, replacement in {
             "/etc/pf.conf": self.config,
             "/etc/pf.anchors/dev-server": self.rules,
-            "/var/run/dev-server-firewall.sha256": identity,
+            "/var/run/dev-server-firewall.sha256": self.identity,
             "/var/run/dev-server-firewall.token": reference,
         }.items():
             source = source.replace(original, str(replacement))
@@ -132,6 +148,39 @@ p.write_text(json.dumps(state))
         self.assertEqual(self.state["root"], original)
         self.assertEqual(self.state["root_loads"], 0)
         self.assertIn(self.block, self.config.read_text())
+
+    def test_live_table_drift_reloads_only_the_owned_anchor(self):
+        self.state["root"] += '\nanchor "dev-server" all'
+        self.state["tables"]["dev_server_local"] = ["100.64.42.99", "fd7a:115c:a1e0::1"]
+        self.state["tables"]["dev_server_ssh"] = ["100.64.42.4"]
+        result = self.run_loader()
+        self.assertEqual((result.returncode, result.stdout), (0, "changed\n"), result.stderr)
+        self.assertEqual(self.state["root_loads"], 0)
+        self.assertEqual(self.state["anchor_loads"], 1)
+        self.assertEqual(set(self.state["tables"]["dev_server_local"]), set(self.tables["dev_server_local"]))
+        self.assertEqual(self.state["tables"]["dev_server_ssh"], [])
+        result = self.run_loader()
+        self.assertEqual((result.returncode, result.stdout), (0, "unchanged\n"), result.stderr)
+        self.assertEqual(self.state["anchor_loads"], 1)
+
+    def test_table_drift_remaining_after_reload_is_failure(self):
+        self.state["root"] += '\nanchor "dev-server" all'
+        self.state["ignore_tables"] = True
+        del self.state["tables"]["dev_server_local"]
+        result = self.run_loader()
+        self.assertEqual((result.returncode, result.stdout), (1, ""), result.stderr)
+        self.assertIn("managed pf table members differ", result.stderr)
+        self.assertEqual(self.state["anchor_loads"], 1)
+
+    def test_duplicate_table_members_do_not_cause_a_reload(self):
+        initial = self.run_loader()
+        self.assertEqual((initial.returncode, initial.stdout), (0, "changed\n"), initial.stderr)
+        self.state["tables"]["dev_server_local"] = ["fd7a:115c:a1e0::1", "100.64.42.1", "100.64.42.1"]
+        self.rules.write_text(self.rules.read_text().replace("fd7a:115c:a1e0::1", "fd7a:115c:a1e0::1, fd7a:115c:a1e0::1"))
+        self.identity.write_text(hashlib.sha256(self.rules.read_bytes()).hexdigest() + "\n")
+        result = self.run_loader()
+        self.assertEqual((result.returncode, result.stdout), (0, "unchanged\n"), result.stderr)
+        self.assertEqual(self.state["anchor_loads"], 0)
 
     def test_malformed_owned_markers_are_not_installed(self):
         malformed = APPLE_CONFIG + "# >>> dev-server firewall >>>\n"

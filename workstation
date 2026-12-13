@@ -48,8 +48,8 @@ workstation_select_target() {
     workstation_target="$(personal_macos_select_target)" || exit 1
     operator="$(id -un)" && [[ "$operator" == nnandal ]] || die 'run workstation as the operator nnandal'
     case "$workstation_target" in
-    macbook) workstation_manifests=(packages/Brewfile) ;;
-    air) workstation_manifests=() ;;
+    macbook) workstation_manifests=(packages/Brewfile packages/Brewfile.macbook) ;;
+    air) workstation_manifests=(packages/Brewfile packages/Brewfile.air) ;;
     *) die "unsupported workstation target: $workstation_target" ;;
     esac
     # shellcheck source=lib/packages-macos.sh
@@ -102,7 +102,7 @@ workstation_snapshot() {
   (($# == 1)) || die 'workstation_snapshot needs one declared-input root'
   local root="$1" agy_input
   local -a private_inputs=()
-  if [[ -d "$root/secrets/memory/bundle/$workstation_target" ]]; then
+  if [[ "$workstation_target" != air && -d "$root/secrets/memory/bundle/$workstation_target" ]]; then
     private_inputs+=("secrets/memory/bundle/$workstation_target")
   fi
 
@@ -154,7 +154,7 @@ workstation_stage_declared_inputs() {
     die 'could not stage workstation assets'
   cp -Rp "$base_dir/lib" "$workstation_declared_stage/lib" ||
     die 'could not stage workstation libraries'
-  if [[ -d "$base_dir/secrets/memory/bundle/$workstation_target" ]]; then
+  if [[ "$workstation_target" != air && -d "$base_dir/secrets/memory/bundle/$workstation_target" ]]; then
     install -d -m 0700 "$workstation_declared_stage/secrets/memory/bundle" ||
       die 'could not stage private memory configuration'
     cp -Rp "$base_dir/secrets/memory/bundle/$workstation_target" \
@@ -186,7 +186,8 @@ workstation_stage_declared_inputs() {
   # shellcheck source=lib/personal-macos.sh
   source "$workstation_declared_stage/lib/personal-macos.sh"
   if [[ "$workstation_platform" == macos ]]; then
-    personal_macos_stage_firewall "$workstation_declared_stage/assets/security" /etc/pf.anchors/dev-server || return 1
+    personal_macos_stage_firewall "$workstation_target" "$workstation_declared_stage/assets/security" \
+      /etc/pf.anchors/dev-server || return 1
   fi
   # shellcheck source=lib/ai-tools.sh
   source "$workstation_declared_stage/lib/ai-tools.sh"
@@ -255,11 +256,6 @@ workstation_preflight() {
 
 workstation_apply() {
   workstation_select_target
-  if [[ "$workstation_target" == air ]]; then
-    render_result ACTION air 'air apply is not provisioned yet; macos targets are split to keep pro inputs isolated'
-    finish_results air
-    return $?
-  fi
 
   local memory_status status ai_status=0 before_pending account
   skidbladnir_release_pin >/dev/null || return "$?"
@@ -268,12 +264,16 @@ workstation_apply() {
   trap 'exit 130' INT
   trap 'exit 143' TERM
   workstation_preflight
-  if activation_check "$workstation_platform"; then :; else return $?; fi
+  if [[ "$workstation_target" != air ]]; then
+    activation_check "$workstation_platform" || return "$?"
+  fi
   if [[ "$workstation_target" == desktop ]]; then
     personal_desktop_prepare_packages
   fi
   packages_install
-  if [[ "$workstation_platform" == arch ]]; then
+  if [[ "$workstation_platform" == macos ]]; then
+    tmux_bootstrap_macos_if_absent "$workstation_platform"
+  elif [[ "$workstation_platform" == arch ]]; then
     personal_arch_configure_remote_services
   fi
   tmux_verify_pin "$(command -v tmux)"
@@ -289,7 +289,7 @@ workstation_apply() {
     fi
     ;;
   desktop) personal_desktop_apply ;;
-  macbook) personal_macos_apply ;;
+  macbook | air) personal_macos_apply "$workstation_target" ;;
   *) die "unsupported workstation target: $workstation_target" ;;
   esac
   before_pending=$((dev_server_result_actions + dev_server_result_deferrals))
@@ -302,16 +302,18 @@ workstation_apply() {
       render_result ACTION 'AI tools' 'installation requires attention'
     fi
   fi
-  if memory_install "$workstation_platform" "$workstation_target" \
-    "$workstation_declared_stage/secrets/memory/bundle/$workstation_target"; then :; else
-    memory_status=$?
-    ((memory_status == 2)) || die 'could not install universal memory host configuration'
+  if [[ "$workstation_target" != air ]]; then
+    if memory_install "$workstation_platform" "$workstation_target" \
+      "$workstation_declared_stage/secrets/memory/bundle/$workstation_target"; then :; else
+      memory_status=$?
+      ((memory_status == 2)) || die 'could not install universal memory host configuration'
+    fi
   fi
   if skidbladnir_apply "$workstation_platform"; then :; else
     status=$?
     ((status == 2)) || return "$status"
   fi
-  if ((ai_status == 0)); then
+  if [[ "$workstation_target" != air ]] && ((ai_status == 0)); then
     before_pending=$((dev_server_result_actions + dev_server_result_deferrals))
     if activation_apply "$workstation_platform" "$workstation_target"; then :; else
       status=$?

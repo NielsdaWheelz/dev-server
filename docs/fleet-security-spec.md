@@ -148,19 +148,18 @@ would also authorize old or newly enrolled devices.
 | desktop | macbook, devbox | udp `60000–61000`, mosh |
 | macbook, arch, devbox, desktop | macbook, arch, devbox, desktop | tcp `8443`, direct skid peer access |
 | enrolled android phone | macbook, arch, devbox, desktop | tcp `8443`, direct skid client access |
+| enrolled air | macbook, arch, devbox, desktop | tcp `22` and `8443`, udp `60000–61000` |
+| any device | air | no inbound overlay grants |
 | production | any other tailnet device | none |
 | retired `skq-linux`, `niels-desktop` | any device | none; revoke membership and associated access |
 | other unidentified devices | any device | none until explicitly admitted |
 
-the tracked [tailscale policy](../assets/security/tailnet-policy.hujson) and
-[mac firewall anchor](../assets/security/macos.pf.conf) are the defaults
-before desktop enrollment. keep the two full policies for an enrolled tower
-under `~/.config/fleet-security/desktop/` and back them up privately.
-
-use the [desktop enrollment procedure](desktop-mosh.md) to render both files,
-publish the policy, activate pf and check the four routes. the baseline pf
-desktop table is empty until enrollment. if the private anchor is missing
-and the installed anchor has extra skid peers, workstation apply stops.
+[`fleet.json`](../assets/security/fleet.json) declares the symbolic grants and
+independent test expectations. [`scripts/render-fleet-network`](../scripts/render-fleet-network)
+uses private `bindings.json` to render the account policy and each mac's pf
+anchor. use the [enrollment procedure](desktop-mosh.md#render-and-activate-the-fleet-network)
+to migrate the legacy policy, publish the generated policy and activate pf.
+macbook retains its migration fallback while the air requires its own anchor.
 
 this is the minimum intended matrix, not executable policy. preflight must
 compare it with actual editor, terminal and automation routes. report any
@@ -199,7 +198,7 @@ grants policy alone is not proof of complete access retirement.
 | owner | implementation responsibility |
 |---|---|
 | `dev-server/devbox`, ansible security role and cloud-init template | retain devbox's private hetzner/ufw boundary and key-only openssh; future apply/bootstrap must preserve it |
-| `dev-server/lib/personal-macos.sh` and owned assets | application firewall, explicit packet boundary, ssh policy and persistent activation on macbook |
+| `dev-server/lib/personal-macos.sh` and owned assets | application firewall, pf, ssh policy and persistent activation on macbook and air |
 | `dev-server/lib/personal-arch.sh` and owned assets | public/tailscale firewalld zones, ssh policy, explicit ingress verification and docker publication audit on arch |
 | `dev-server`, applied through the tailscale account | the single grants policy, exact device membership and retirement records; keep reviewed desired policy and non-secret provider-side changes here |
 | `nexus-web/deploy/hetzner/` | production host tailscale, firewall declarations, ssh coordinate, compose, caddy, health/resource proofs, bootstrap and release runbook |
@@ -220,21 +219,24 @@ activation contracts; no new all-host runner or generic orchestration layer.
 account policy changes remain explicit provider operations, not hidden side
 effects of host apply.
 
-macbook needs both application and network enforcement. retain apple's existing
+both macs use application and network enforcement. retain apple's existing
 pf anchors and unrelated rules; add one owned anchor and the smallest native
 persistent activation needed. the native root loader owns the persistent hook,
 repairs it after an os reset, and verifies its live root-anchor postcondition;
 workstation apply installs and invokes that same owner. retain the strict
 empty/apple-only live-root guard before a required root reload. do not flush the
 root ruleset, edit the sealed
-apple ssh plist, or hard-code today's `utun` number. fail closed if the approved
-tailscale path is unavailable. the implementation must prove how its rules
-identify that path after interface changes. application firewall enablement or
+apple ssh plist, or hard-code today's `utun` number. apply rejects an anchor
+whose local table differs from the live tailscale addresses. proving macbook ingress
+provenance after interface changes remains open.
+[xnu reverse-path limitation](issues/macos-pf-urpf-xnu.md).
+application firewall enablement or
 `sshd_config` `ListenAddress` alone is insufficient: launchd owns the ssh sockets.
 deny unapproved incoming connections on physical interfaces while preserving
 loopback, established replies, required networking and approved tailscale traffic.
 inventory apple discovery/sharing features; retain local-network exceptions only
-when their purpose and scope are explicit.
+when their purpose and scope are explicit. air has zero inbound overlay pass
+rules and keeps remote login off.
 
 the macbook uses airplay to the bedroom tv. on wi-fi (`en0`), allow bonjour udp
 5353 from the directly connected network to the local interface and mdns
@@ -242,8 +244,9 @@ multicast groups, explicitly including ipv6 link-local addresses omitted by pf's
 interface shortcuts. allow negotiated udp timing/media callbacks only from the tv
 addresses in `dev_server_airplay` to the local interface and link-local ipv6
 destinations on wi-fi. this grants no new tcp ingress. keep the receiver
-allowlist current when its addresses change; do not
-replace it with an all-lan media grant. the application firewall remains enabled.
+allowlist current when its addresses change. these rules are emitted only for
+mac targets with a nonempty receiver list. the application firewall remains
+enabled.
 
 on linux, verify actual input/forwarding rules and docker bindings, not merely
 ufw/firewalld status. ordinary developer listeners should bind loopback; no
@@ -403,7 +406,7 @@ local/static proof, hosted ci and installed/live acceptance are distinct.
 | source and bootstrap | focused policy/rendering checks; native syntax/config validation; future dev-server host applies and nexus releases preserve the same closed ingress; repeat apply is inert for unchanged owned policy |
 | operator access | fresh key-authenticated ssh from macbook and arch to each permitted destination; host-key verification preserved; existing editor/forwarding journey works |
 | tailnet containment | built-in policy allow/deny tests plus live denied production-to-workstation/devbox probes; use `22/8443` targets first proved listening and reachable from an allowed source in the same overlay family; production public egress still works |
-| skid | each computer reaches each peer; phone lists all peers and opens an existing terminal on each; pairing and active work survive; no funnel |
+| skid | macbook, arch, desktop and devbox reach one another and accept phone terminal connections. air can initiate to those peers and is excluded from inbound phone-to-peer terminal checks. pairing and active work survive, with no funnel |
 | workstation physical network | fresh probes from another device on the same lan fail for ssh, skid backend, developer/debug and observed sharing listeners; permitted tailscale connections still work; external ipv6 checked where routed |
 | public vps perimeter | fresh external probes to `22/80/443/8443` and all observed app/admin/database listeners fail on both public address families; all firewall attachments checked; udp transport exception documented |
 | public nexus | dns uses the named tunnel; direct-origin HTTPS with the correct host/SNI fails; version is exact-source and uncached; signed-in browser/android/extension plus anonymous share work without extra login |

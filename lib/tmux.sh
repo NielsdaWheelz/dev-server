@@ -6,6 +6,46 @@ tmux_verify_pin() {
   [[ "$observed" == 'tmux 3.8-skid6' ]] || die "expected tmux 3.8-skid6 at $binary"
 }
 
+tmux_bootstrap_macos_if_absent() {
+  [[ "$1" == macos ]] || return 0
+  command -v tmux >/dev/null 2>&1 && return 0
+  local home bin binary
+  home="$(dev_server_home)"
+  bin="$home/.local/bin"
+  binary="$bin/tmux"
+  if [[ ! -e "$binary" && ! -L "$binary" ]]; then
+    mkdir -p "$home/.local" || return 1
+    ensure_directory "$bin" 0755 || return 1
+    (
+      local stage
+      stage="$(mktemp -d "$bin/.tmux-bootstrap.XXXXXX")" || return 1
+      trap 'rm -rf -- "$stage"' EXIT
+      trap 'exit 129' HUP
+      trap 'exit 130' INT
+      trap 'exit 143' TERM
+      tmux_build_pinned "$stage/tmux" >"$stage/build.log" 2>&1 || {
+        cat "$stage/build.log" >&2
+        return 1
+      }
+      python3 - "$stage/tmux" "$binary" <<'PY'
+import os
+import sys
+
+try:
+    os.link(sys.argv[1], sys.argv[2])
+except FileExistsError:
+    raise SystemExit("tmux appeared during bootstrap; rerun apply to verify its pin")
+except OSError as error:
+    raise SystemExit(f"could not publish pinned tmux: {error.strerror}")
+PY
+    ) || return 1
+    render_result INSTALLED tmux 3.8-skid6
+  fi
+  if [[ ":$PATH:" != *":$bin:"* ]]; then
+    export PATH="$bin:$PATH"
+  fi
+}
+
 # Build without changing the current client or server. The quiet-window
 # operator publishes the verified artifact only after every host drains.
 tmux_build_pinned() (

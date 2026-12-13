@@ -73,13 +73,28 @@ print(binding[1])
 PYTARGET
 }
 
-# Select the private anchor before any host mutation. The account-side policy is
-# published separately by the operator from this same private directory.
+# Select the private anchor before any host mutation. The operator publishes
+# the matching tailnet policy separately.
 personal_macos_stage_firewall() {
-  local stage="$1" installed="$2" network expected actual
-  network="$(dev_server_home)/.config/fleet-security/desktop"
+  local target="$1" stage="$2" installed="$3" network expected actual
+  local fleet
+  fleet="$(dev_server_home)/.config/fleet-security"
+  network="$fleet/$target"
+  case "$target" in
+  macbook)
+    if [[ ! -e "$network/macos.pf.conf" && ! -L "$network/macos.pf.conf" ]]; then
+      network="$fleet/desktop"
+    fi
+    ;;
+  air)
+    [[ -e "$network/macos.pf.conf" || -L "$network/macos.pf.conf" ]] ||
+      die 'air requires ~/.config/fleet-security/air/macos.pf.conf; generate it with scripts/render-fleet-network'
+    ;;
+  *) die "unsupported macos firewall target: $target" ;;
+  esac
   if [[ -e "$network/macos.pf.conf" || -L "$network/macos.pf.conf" ]]; then
-    [[ -f "$network/macos.pf.conf" && -s "$network/macos.pf.conf" ]] || die 'invalid private macos firewall anchor'
+    [[ -f "$network/macos.pf.conf" && ! -L "$network/macos.pf.conf" && -s "$network/macos.pf.conf" ]] ||
+      die 'invalid private macos firewall anchor'
     expected="$(dev_server_declared_snapshot "$network" macos.pf.conf)" || return 1
     cp -p "$network/macos.pf.conf" "$stage/macos.pf.conf" || return 1
     actual="$(dev_server_declared_snapshot "$stage" macos.pf.conf)" || return 1
@@ -94,15 +109,15 @@ from pathlib import Path
 def peers(name):
     for line in Path(name).read_text().splitlines():
         if re.match(r"^\s*table\s+<dev_server_skid>", line):
-            match = re.fullmatch(r"\s*table\s+<dev_server_skid>\s+const\s+\{([^}]*)\}\s*", line)
+            match = re.fullmatch(r"\s*table\s+<dev_server_skid>\s+const(?:\s+persist)?\s+\{([^}]*)\}\s*", line)
             if not match:
                 raise SystemExit("unable to compare the installed skid peer table")
-            return {address.strip() for address in match[1].split(",")}
+            return set(re.findall(r"[^,\s]+", match[1]))
     return set()
 
 
 if peers(sys.argv[1]) - peers(sys.argv[2]):
-    raise SystemExit("restore ~/.config/fleet-security/desktop/macos.pf.conf before replacing private skid peers")
+    raise SystemExit("restore the private macbook or legacy desktop anchor before replacing private skid peers")
 PYNETWORK
   fi
 }
@@ -119,31 +134,121 @@ personal_macos_validate_declared_inputs() {
 }
 
 personal_macos_configure_security() {
-  local assets asset target mode result effective desired address
+  local target="$1" assets asset destination mode result effective desired address local_address host cli peers
+  local rules
   local label=com.nielseriknandal.dev-server.firewall
   local plist_changed=0
   local loaded=0
 
   [[ "$(uname -s)" == Darwin ]] || die 'macos security applies only on macos'
   assets="$(dev_server_assets_dir)/security"
-  sudo /usr/sbin/sshd -t -f "$assets/workstation-sshd.conf"
-  /sbin/pfctl -n -a dev-server -f "$assets/macos.pf.conf" >/dev/null 2>&1
-  plutil -lint "$assets/$label.plist" >/dev/null
-  if [[ ! -d /usr/local/libexec ]]; then
-    sudo mkdir -m 0755 /usr/local/libexec
+  cli="$(packages_macos_tailscale_cli)" || die 'App Store Tailscale installation is unavailable'
+  peers="$(TAILSCALE_BE_CLI=1 python3 - "$target" "$cli" "$assets/macos.pf.conf" <<'PYNETWORK'
+import ipaddress
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+target, cli, anchor = sys.argv[1:]
+
+
+def address(value):
+    if not isinstance(value, str) or "%" in value:
+        raise ValueError("expected an IP address without a zone")
+    return ipaddress.ip_address(value)
+
+
+def table(name):
+    candidates = re.findall(rf"^\s*table\s+<dev_server_{name}>([^\n]*)$", rules, re.M)
+    if len(candidates) != 1:
+        raise SystemExit(f"expected one dev_server_{name} table in the macos firewall anchor")
+    match = re.fullmatch(r"\s+const(?:\s+persist)?\s+\{([^}]*)\}\s*(?:#.*)?", candidates[0])
+    if not match:
+        raise SystemExit(f"invalid dev_server_{name} table in the macos firewall anchor")
+    try:
+        ips = [address(value) for value in re.findall(r"[^,\s]+", match[1])]
+    except ValueError:
+        raise SystemExit(f"invalid address in dev_server_{name} table")
+    if len(set(ips)) != len(ips):
+        raise SystemExit(f"duplicate address in dev_server_{name} table")
+    return ips
+
+
+try:
+    status = json.loads(subprocess.check_output([cli, "status", "--json"], stderr=subprocess.DEVNULL))
+except (OSError, subprocess.CalledProcessError, ValueError):
+    raise SystemExit("could not read App Store Tailscale status")
+if not isinstance(status, dict) or status.get("BackendState") != "Running":
+    raise SystemExit("App Store Tailscale must be running and signed in")
+self_status = status.get("Self")
+ips = self_status.get("TailscaleIPs") if isinstance(self_status, dict) else None
+try:
+    if not isinstance(ips, list) or len(ips) != 2:
+        raise ValueError("expected two addresses")
+    live = {ip.version: ip for ip in map(address, ips)}
+    if live.keys() != {4, 6}:
+        raise ValueError("expected both address families")
+except ValueError:
+    raise SystemExit("App Store Tailscale must report one IPv4 and one IPv6 self address")
+
+rules = Path(anchor).read_text()
+if set(table("local")) != set(live.values()):
+    raise SystemExit("live Tailscale addresses do not match dev_server_local; check bindings and rerun scripts/render-fleet-network")
+if target == "air":
+    if any(table(name) for name in ("ssh", "mosh", "skid")):
+        raise SystemExit("air requires empty inbound overlay tables")
+elif target == "macbook":
+    if re.search(r"^\s*table\s+<dev_server_ssh>", rules, re.M):
+        ssh = table("ssh")
+    else:
+        ssh = table("operators") + table("desktop")
+    for family in (4, 6):
+        peer = next((ip for ip in ssh if ip.version == family), None)
+        if peer is None:
+            raise SystemExit(f"macbook anchor requires an IPv{family} ssh peer")
+        print(peer, live[family])
+else:
+    raise SystemExit(f"unsupported macos firewall target: {target}")
+PYNETWORK
+)" || return 1
+
+  rules="$(/sbin/pfctl -nv -a dev-server -f "$assets/macos.pf.conf" 2>/dev/null)" || return 1
+  rules="$(sed '/^table /d' <<<"$rules")" || return 1
+  if ! grep -Fxq 'pass quick on lo0 all flags S/SA keep state' <<<"$rules" ||
+    ! grep -Fxq 'pass out proto tcp all flags any keep state' <<<"$rules" ||
+    ! grep -Fxq 'pass out all flags S/SA keep state' <<<"$rules" ||
+    [[ "${rules##*$'\n'}" != 'block drop in quick all' ]]; then
+    die 'macos firewall anchor requires loopback, outbound state and a final inbound block'
   fi
 
-  while IFS='|' read -r asset target mode; do
-    atomic_install_file_as_root "$assets/$asset" "$target" "$mode" || return 1
+  if [[ "$target" == air ]] && sudo launchctl print system/com.openssh.sshd >/dev/null 2>&1; then
+    render_result ACTION sshd 'Remote Login is enabled on outbound-only air; disable Remote Login in System Settings'
+    peers=$'127.0.0.1 127.0.0.1\n::1 ::1'
+  fi
+  if [[ -n "$peers" ]]; then
+    sudo /usr/sbin/sshd -t -f "$assets/workstation-sshd.conf" || return 1
+  else
+    sudo /usr/sbin/sshd -G -f "$assets/workstation-sshd.conf" >/dev/null ||
+      die 'invalid sshd policy fragment'
+  fi
+  plutil -lint "$assets/$label.plist" >/dev/null || return 1
+  if [[ ! -d /usr/local/libexec ]]; then
+    sudo mkdir -m 0755 /usr/local/libexec || return 1
+  fi
+
+  while IFS='|' read -r asset destination mode; do
+    atomic_install_file_as_root "$assets/$asset" "$destination" "$mode" || return 1
     # Assigned by atomic_install_file_as_root.
     # shellcheck disable=SC2154
     case "$dev_server_install_status" in
     INSTALLED | UPDATED)
-      render_result "$dev_server_install_status" "$target"
+      render_result "$dev_server_install_status" "$destination"
       [[ "$asset" != "$label.plist" ]] || plist_changed=1
       ;;
     UP\ TO\ DATE) ;;
-    *) die "invalid security install result: $target" ;;
+    *) die "invalid security install result: $destination" ;;
     esac
   done <<'FILES'
 workstation-sshd.conf|/etc/ssh/sshd_config.d/00-dev-server.conf|0644
@@ -151,15 +256,21 @@ macos.pf.conf|/etc/pf.anchors/dev-server|0644
 macos-firewall|/usr/local/libexec/dev-server-macos-firewall|0755
 com.nielseriknandal.dev-server.firewall.plist|/Library/LaunchDaemons/com.nielseriknandal.dev-server.firewall.plist|0644
 FILES
-  sudo /usr/sbin/sshd -t
-  for address in 100.106.186.126 fd7a:115c:a1e0::3438:ba7f; do
-    effective="$(sudo /usr/sbin/sshd -T -C "user=nnandal,host=arch,addr=$address" |
-      awk '{$1=tolower($1); print}')"
-    for desired in 'passwordauthentication no' 'kbdinteractiveauthentication no' \
-      'permitrootlogin no' 'pubkeyauthentication yes' 'allowusers nnandal' 'gatewayports no'; do
-      grep -Fxq "$desired" <<<"$effective" || die "effective ssh policy differs: $desired"
-    done
-  done
+  if [[ -n "$peers" ]]; then
+    sudo /usr/sbin/sshd -t || return 1
+    while read -r address local_address; do
+      host="$address"
+      [[ "$target" != air ]] || host=localhost
+      effective="$(sudo /usr/sbin/sshd -T -C "user=nnandal,host=$host,addr=$address,laddr=$local_address,lport=22" |
+        awk '{$1=tolower($1); print}')" || return 1
+      for desired in 'passwordauthentication no' 'kbdinteractiveauthentication no' \
+        'permitrootlogin no' 'pubkeyauthentication yes' 'allowusers nnandal' 'gatewayports no' \
+        'allowtcpforwarding yes' 'x11forwarding no'; do
+        [[ "$(awk -v key="${desired%% *}" '$1 == key' <<<"$effective")" == "$desired" ]] ||
+          die "effective ssh policy differs: $desired"
+      done
+    done <<<"$peers"
+  fi
 
   result="$(sudo /usr/local/libexec/dev-server-macos-firewall)" ||
     die 'could not activate private macos ingress'
@@ -168,15 +279,16 @@ FILES
 
   sudo launchctl print "system/$label" >/dev/null 2>&1 && loaded=1
   if ((loaded && plist_changed)); then
-    sudo launchctl bootout "system/$label"
+    sudo launchctl bootout "system/$label" || die "could not unload $label"
     loaded=0
   fi
   if ((!loaded)); then
-    sudo launchctl bootstrap system "/Library/LaunchDaemons/$label.plist"
+    sudo launchctl bootstrap system "/Library/LaunchDaemons/$label.plist" || die "could not start $label"
     render_result STARTED "$label"
   fi
   if ! /usr/libexec/ApplicationFirewall/socketfilterfw --getglobalstate | grep -Fq '(State = 1)'; then
-    sudo /usr/libexec/ApplicationFirewall/socketfilterfw --setglobalstate on >/dev/null
+    sudo /usr/libexec/ApplicationFirewall/socketfilterfw --setglobalstate on >/dev/null ||
+      die 'could not enable macos application firewall'
     render_result CHANGED macos.application-firewall
   fi
   /usr/libexec/ApplicationFirewall/socketfilterfw --getglobalstate | grep -Fq '(State = 1)' ||
@@ -184,10 +296,10 @@ FILES
 }
 
 personal_macos_apply() {
-  local home
+  local target="$1" home
 
   personal_macos_validate_declared_inputs
-  personal_macos_configure_security
+  personal_macos_configure_security "$target"
   home="$(dev_server_home)"
   ensure_directory "$home/Library/Application Support/com.mitchellh.ghostty" 0755 || return 1
   install_managed_file "$(dev_server_assets_dir)/dotfiles/ghostty-macos.config" \

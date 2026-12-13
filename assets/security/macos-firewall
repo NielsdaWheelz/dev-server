@@ -84,9 +84,29 @@ grep -Fxq 'anchor "dev-server" all' <<<"$root_rules" || {
 
 desired="$(shasum -a 256 "$rules" | awk '{print $1}')"
 recorded="$(cat "$identity" 2>/dev/null || true)"
-expected_rules="$(pfctl -nv -a "$anchor" -f "$rules" 2>/dev/null | sed '/^table /d')"
+parsed="$(pfctl -nv -a "$anchor" -f "$rules" 2>/dev/null)"
+expected_rules="$(sed '/^table /d' <<<"$parsed")"
+expected_tables="$(awk '
+  /^table / && $3 == "const" {
+    gsub(/[<>]/, "", $2)
+    printf "%s", $2
+    for (i = 4; i <= NF && $i != "{"; i++) {}
+    for (i++; i <= NF && $i != "}"; i++) printf " %s", $i
+    print ""
+  }
+' <<<"$parsed")"
+tables_match() {
+  local table members expected active
+  while read -r table members; do
+    [[ -n "$table" ]] || continue
+    expected="$(awk '{for (i = 1; i <= NF; i++) print $i}' <<<"$members" | LC_ALL=C sort -u)" || return 1
+    active="$(pfctl -a "$anchor" -t "$table" -T show 2>/dev/null |
+      awk 'NF {sub(/^[[:space:]]+/, ""); print}' | LC_ALL=C sort -u)" || return 1
+    [[ "$active" == "$expected" ]] || return 1
+  done <<<"$expected_tables"
+}
 active_rules="$(pfctl -a "$anchor" -sr 2>/dev/null)"
-if [[ "$recorded" != "$desired" || "$active_rules" != "$expected_rules" ]]; then
+if [[ "$recorded" != "$desired" || "$active_rules" != "$expected_rules" ]] || ! tables_match; then
   pfctl -a "$anchor" -f "$rules" >/dev/null 2>&1
   umask 077
   staging="$(mktemp "$identity.XXXXXX")"
@@ -112,13 +132,14 @@ if [[ ! "$token" =~ ^[0-9]+$ ]] ||
   mv -f "$staging" "$reference"
   changed=1
 fi
-if ! pfctl -s info 2>/dev/null | grep -Eq '^Status: Enabled[[:space:]]'; then
+if ! pfctl -s info 2>/dev/null | grep -E '^Status: Enabled[[:space:]]' >/dev/null; then
   pfctl -e >/dev/null 2>&1
   changed=1
 fi
 
 [[ "$(pfctl -a "$anchor" -sr 2>/dev/null)" == "$expected_rules" ]]
+tables_match || { printf '%s\n' 'managed pf table members differ from the declared anchor' >&2; exit 1; }
 root_rules="$(pfctl -sr 2>/dev/null)"
 grep -Fxq 'anchor "dev-server" all' <<<"$root_rules"
-pfctl -s info 2>/dev/null | grep -Eq '^Status: Enabled[[:space:]]'
+pfctl -s info 2>/dev/null | grep -E '^Status: Enabled[[:space:]]' >/dev/null
 if ((changed)); then printf '%s\n' changed; else printf '%s\n' unchanged; fi

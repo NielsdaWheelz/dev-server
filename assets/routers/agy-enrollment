@@ -91,7 +91,7 @@ def main():
     marker = home / ".config/dev-server/skidbladnir-agy-account"
     settings = home / ".gemini/antigravity-cli/skid-managed/settings.json"
     match sys.argv[1:]:
-        case ["apply", target] if target in ("macbook", "arch", "desktop", "devbox"):
+        case ["apply", target] if target in ("macbook", "air", "arch", "desktop", "devbox"):
             expected = "niels" if target == "devbox" else "nnandal"
             if getpwuid(os.getuid()).pw_name != expected:
                 raise ValueError(f"agy enrollment for {target} requires the {expected} login")
@@ -108,7 +108,7 @@ def main():
             if not directory.is_dir():
                 raise ValueError("choose an existing workspace directory")
         case _:
-            raise SystemExit("usage: agy-enrollment apply {macbook|arch|desktop|devbox} or trust /absolute/workspace")
+            raise SystemExit("usage: agy-enrollment apply {macbook|air|arch|desktop|devbox} or trust /absolute/workspace")
 
     marker.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     fd = os.open(marker.parent, os.O_RDONLY)

@@ -1,0 +1,8 @@
+cask "discord"
+cask "firefox"
+cask "jetbrains-gateway"
+cask "roam-research"
+cask "slack"
+cask "space-rabbit"
+cask "vlc"
+cask "whatsapp"

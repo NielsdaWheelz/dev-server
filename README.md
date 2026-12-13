@@ -64,9 +64,11 @@ automation setting to new panes and their applications.
 
 [the specification](SPEC.md) defines ownership, activation, and failure behavior.
 [fleet security](docs/fleet-security-spec.md) defines private ingress, the shared
-tailnet policy, retired devices and the coordinated nexus cutover. the tracked
-policy is the baseline. desktop enrollment adds its assigned addresses to a
-private copy. the administrator applies the chosen policy in tailscale.
+tailnet policy, retired devices and the coordinated nexus cutover.
+[`assets/security/fleet.json`](assets/security/fleet.json) defines symbolic
+grants. [`scripts/render-fleet-network`](scripts/render-fleet-network) combines
+them with private address bindings. the administrator reviews and publishes
+the rendered policy in tailscale.
 there is no retained test suite or repository ci workflow. changes use temporary
 integration tests and direct verification; evidence belongs in the pull request.
 
@@ -133,13 +135,21 @@ PY
 ```
 
 commission a replacement at its own console with its own live uuid. apply
-rejects an invalid or mismatched binding before staging. on `air`, apply exits
-`2` (`ACTION`) before staging until [air provisioning](docs/issues/macbook-air-enrollment.md)
-lands.
+rejects an invalid or mismatched binding before staging. `air` uses outbound
+ssh, mosh and skid to the fleet, with remote login off. apply installs codex,
+claude, antigravity and skid. codex starts on demand, and universal memory
+enrollment is [deferred](docs/issues/macbook-air-memory.md).
+[physical enrollment and live checks](docs/issues/macbook-air-enrollment.md)
+remain open.
 
 ### packages and configuration
 
-`macbook` needs homebrew and the app store tailscale app, installed and signed in.
+both macs need homebrew and the app store version of tailscale, installed
+manually and signed in. install `KakaoTalk` from the app store separately on
+the air. render each mac's private firewall anchor with
+[`scripts/render-fleet-network`](scripts/render-fleet-network) before apply.
+the [fleet network procedure](docs/desktop-mosh.md#render-and-activate-the-fleet-network)
+defines `bindings.json` and migration from the legacy desktop policy.
 linux targets the owned huawei laptop and gigabyte tower. clean installs use
 stock arch and pacman. the older huawei endeavouros install still uses pacman
 and yay until the reinstall. workstations need git, curl, python 3, tmux,
@@ -170,13 +180,15 @@ credentials fail before host changes. no passwordless sudo is granted.
 
 arch `apply` performs a full `pacman -Syu` with the declared packages before
 reconciling the aur manifest. this avoids unsupported partial upgrades.
-`macbook` apply refreshes homebrew metadata and upgrades declared formulae and
-casks. the app store tailscale app remains separately owned: apply verifies
-and optionally starts it, but never installs, updates, replaces, or signs in to it.
+macos apply refreshes homebrew once, then applies [the shared brewfile](packages/Brewfile)
+and the target's [macbook](packages/Brewfile.macbook) or [air](packages/Brewfile.air)
+layer in order. it builds pinned tmux on a fresh mac where tmux is absent.
+replacing an existing tmux still requires the quiet-window procedure. apply
+verifies the app store tailscale installation and starts it when necessary.
 
 host configuration is applied in order: native packages, dotfiles, exact-host
 personal policy, ai tools, supplied memory configuration, skid and account daemon
-maintenance. desktop login, reboot, busy containers, and tmux
+maintenance where applicable. desktop login, reboot, busy containers, and tmux
 binary activation are reported as `DEFERRED`. repo-owned activation never forces
 them. native package installation/upgrade scripts can still restart their
 services; schedule host applies accordingly. package changes have no automatic
@@ -318,7 +330,7 @@ does not make agents immune.
 
 the private [`NielsdaWheelz/prompts` repo](https://github.com/NielsdaWheelz/prompts)
 owns personal coding prompts for codex, claude and antigravity. run its `sync`
-on each host to publish changes for new sessions. on devbox, stop jarvis and its
+on each host, including air, to publish changes for new sessions. on devbox, stop jarvis and its
 contained host before publishing, then restart the same-release contained host
 and verify the effective thread before resuming cognition.
 the jarvis mcp server owns [memory orientation guidance](SPEC.md#native-memory-orientation).
@@ -446,7 +458,7 @@ intact. funnel and foreign owned handlers refuse activation.
 
 put the selected subscriber email alone in a mode `0600` file at
 `secrets/skidbladnir/agy-account` on the devbox apply controller. deliver the
-same private input to the workstation apply checkout on macbook, desktop, and
+same private input to the workstation apply checkout on macbook, air, desktop, and
 the huawei laptop (`arch`). workstation apply enrolls the owner `nnandal` on
 each of those targets. devbox apply passes the input to the owner `niels`.
 an absent input leaves local enrollment as it is. a conflicting existing

@@ -1,0 +1,77 @@
+{
+  "peers": ["macbook", "arch", "desktop", "devbox"],
+  "clients": ["phone"],
+  "optionalClients": ["air"],
+  "retired": ["retired-skq", "retired-desktop"],
+  "tagOwners": {
+    "tag:nexus-prod": ["NielsdaWheelz@github"]
+  },
+  "grants": [
+    {
+      "src": ["macbook"],
+      "dst": ["arch", "desktop", "devbox", "tag:nexus-prod"],
+      "ip": ["tcp:22"]
+    },
+    {
+      "src": ["arch"],
+      "dst": ["macbook", "devbox", "tag:nexus-prod"],
+      "ip": ["tcp:22"]
+    },
+    {
+      "src": ["desktop"],
+      "dst": ["macbook", "devbox"],
+      "ip": ["tcp:22", "udp:60000-61000"]
+    },
+    {
+      "src": ["macbook"],
+      "dst": ["desktop", "devbox"],
+      "ip": ["udp:60000-61000"]
+    },
+    {
+      "src": ["macbook", "arch", "desktop", "devbox", "phone"],
+      "dst": ["macbook", "arch", "desktop", "devbox"],
+      "ip": ["tcp:8443"]
+    },
+    {
+      "src": ["air"],
+      "dst": ["macbook", "arch", "desktop", "devbox"],
+      "ip": ["tcp:22", "udp:60000-61000", "tcp:8443"]
+    }
+  ],
+  "testAccept": {
+    "tcp:22": {
+      "macbook": ["arch", "desktop", "devbox", "tag:nexus-prod"],
+      "arch": ["macbook", "devbox", "tag:nexus-prod"],
+      "desktop": ["macbook", "devbox"],
+      "air": ["macbook", "arch", "desktop", "devbox"]
+    },
+    "tcp:8443": {
+      "macbook": ["macbook", "arch", "desktop", "devbox"],
+      "arch": ["macbook", "arch", "desktop", "devbox"],
+      "desktop": ["macbook", "arch", "desktop", "devbox"],
+      "devbox": ["macbook", "arch", "desktop", "devbox"],
+      "phone": ["macbook", "arch", "desktop", "devbox"],
+      "air": ["macbook", "arch", "desktop", "devbox"]
+    },
+    "udp:60000-61000": {
+      "macbook": ["desktop", "devbox"],
+      "desktop": ["macbook", "devbox"],
+      "air": ["macbook", "arch", "desktop", "devbox"]
+    }
+  },
+  "ssh": [
+    {
+      "action": "accept",
+      "src": ["autogroup:member"],
+      "dst": ["autogroup:self"],
+      "users": ["autogroup:nonroot"]
+    },
+    {
+      "action": "check",
+      "src": ["autogroup:member"],
+      "dst": ["autogroup:self"],
+      "users": ["root"]
+    }
+  ],
+  "nodeAttrs": []
+}
