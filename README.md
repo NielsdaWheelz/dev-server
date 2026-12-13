@@ -11,8 +11,8 @@ nexus and jarvis run on devbox.
 ./devbox apply
 ```
 
-one apply maintains host packages, configuration, skid, antigravity cli and the
-three codex account daemons. finish important turns before daemon updates.
+one apply maintains host packages, configuration and ai tools. on skid hosts,
+it also maintains skid and the three codex account daemons. finish important turns before daemon updates.
 claude uses bootstrap/adoption. native package hooks can also
 interrupt services and workloads. tmux servers and panes are not restarted by
 host apply; an affected client may reconnect or need manual resume.
@@ -21,7 +21,7 @@ skid's reviewed [bootstrap pin](assets/skidbladnir/bootstrap-pin.json) selects
 the installer and an exact signed release for the paired worker. the managed
 cutover candidate waits for that release. only devbox receives authoritative
 personal yaml. full removal uses
-standalone `skid uninstall`; host apply installs skid again. herdr and
+standalone `skid uninstall`; apply on a skid host installs it again. herdr and
 herdr-mobile commands are retired; apply does not discard workers.
 
 signed skid v0.24.2 is deployed on macbook and devbox after their approved
@@ -37,7 +37,7 @@ manual action or unknown completion; `1` means failure; `64` means invalid
 invocation. after unknown completion, inspect the reported result before retrying.
 earlier completed changes remain after a failure.
 
-the fleet pins tmux 3.8 with skid's pane-client patch. `scripts/stage-tmux PATH`
+skid hosts pin tmux 3.8 with skid's pane-client patch. `scripts/stage-tmux PATH`
 builds a checked artifact at a new absolute path. apply verifies the pin and keeps
 terminal activation separate.
 
@@ -64,9 +64,11 @@ automation setting to new panes and their applications.
 
 [the specification](SPEC.md) defines ownership, activation, and failure behavior.
 [fleet security](docs/fleet-security-spec.md) defines private ingress, the shared
-tailnet policy, retired devices and the coordinated nexus cutover. the tracked
-policy is the baseline. desktop enrollment adds its assigned addresses to a
-private copy. the administrator applies the chosen policy in tailscale.
+tailnet policy, retired devices and the coordinated nexus cutover.
+[`assets/security/fleet.json`](assets/security/fleet.json) defines symbolic
+grants. [`scripts/render-fleet-network`](scripts/render-fleet-network) combines
+them with private address bindings. the administrator reviews and publishes
+the rendered policy in tailscale.
 there is no retained test suite or repository ci workflow. changes use temporary
 integration tests and direct verification; evidence belongs in the pull request.
 
@@ -133,13 +135,23 @@ PY
 ```
 
 commission a replacement at its own console with its own live uuid. apply
-rejects an invalid or mismatched binding before staging. on `air`, apply exits
-`2` (`ACTION`) before staging until [air provisioning](docs/issues/macbook-air-enrollment.md)
-lands.
+rejects an invalid or mismatched binding before staging. for battery life,
+`air` is an outbound-only ssh/mosh thin client. run skid on remote hosts over
+ssh or mosh until skid2 is ready. air omits local skid, patched tmux, tcp 8443
+access, agy fleet enrollment, universal memory and background codex daemon
+maintenance. apply still installs stock tmux, codex, claude and antigravity
+with their wrappers and status displays. keep remote login off.
+[physical enrollment and live checks](docs/issues/macbook-air-enrollment.md)
+remain open.
 
 ### packages and configuration
 
-`macbook` needs homebrew and the app store tailscale app, installed and signed in.
+both macs need homebrew and the app store version of tailscale, installed
+manually and signed in. install `KakaoTalk` from the app store separately on
+the air. render each mac's private firewall anchor with
+[`scripts/render-fleet-network`](scripts/render-fleet-network) before apply.
+the [fleet network procedure](docs/desktop-mosh.md#render-and-activate-the-fleet-network)
+defines `bindings.json` and migration from the legacy desktop policy.
 linux targets the owned huawei laptop and gigabyte tower. clean installs use
 stock arch and pacman. the older huawei endeavouros install still uses pacman
 and yay until the reinstall. workstations need git, curl, python 3, tmux,
@@ -170,13 +182,16 @@ credentials fail before host changes. no passwordless sudo is granted.
 
 arch `apply` performs a full `pacman -Syu` with the declared packages before
 reconciling the aur manifest. this avoids unsupported partial upgrades.
-`macbook` apply refreshes homebrew metadata and upgrades declared formulae and
-casks. the app store tailscale app remains separately owned: apply verifies
-and optionally starts it, but never installs, updates, replaces, or signs in to it.
+macos apply refreshes homebrew once, then applies [the shared brewfile](packages/Brewfile)
+and the target's [macbook](packages/Brewfile.macbook) or [air](packages/Brewfile.air)
+layer in order. air gets stock homebrew tmux. the pro layer supplies the build
+dependencies for `scripts/stage-tmux`. on the pro, put pinned tmux on the path
+before apply and use the quiet-window procedure for replacements. apply verifies
+the app store tailscale installation and starts it when necessary.
 
 host configuration is applied in order: native packages, dotfiles, exact-host
 personal policy, ai tools, supplied memory configuration, skid and account daemon
-maintenance. desktop login, reboot, busy containers, and tmux
+maintenance where applicable. desktop login, reboot, busy containers, and tmux
 binary activation are reported as `DEFERRED`. repo-owned activation never forces
 them. native package installation/upgrade scripts can still restart their
 services; schedule host applies accordingly. package changes have no automatic
@@ -295,8 +310,8 @@ after a wrapper update so the route record and installed files agree.
 
 skid agent creation uses the separately provisioned managed route and explicit
 profile homes. shell launches remain owned by their terminals.
-provider settings own ordinary daemon auto-start. host apply starts/reuses, updates
-and checks each account daemon; skid only observes existing account quota
+provider settings own ordinary daemon auto-start. apply on skid hosts starts or reuses,
+updates and checks each account daemon; skid only observes existing account quota
 and terminal evidence. it neither manages daemon lifetime nor associates a
 provider conversation with a terminal.
 
@@ -318,7 +333,7 @@ does not make agents immune.
 
 the private [`NielsdaWheelz/prompts` repo](https://github.com/NielsdaWheelz/prompts)
 owns personal coding prompts for codex, claude and antigravity. run its `sync`
-on each host to publish changes for new sessions. on devbox, stop jarvis and its
+on each host, including air, to publish changes for new sessions. on devbox, stop jarvis and its
 contained host before publishing, then restart the same-release contained host
 and verify the effective thread before resuming cognition.
 the jarvis mcp server owns [memory orientation guidance](SPEC.md#native-memory-orientation).
