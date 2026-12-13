@@ -87,6 +87,114 @@ PY
   return "$status"
 }
 
+dotfiles_stage_ssh_fleet() {
+  (($# == 2)) || die 'dotfiles_stage_ssh_fleet needs target and stage directory'
+  local target="$1" stage="$2" source expected actual bytes
+
+  source="$(dev_server_home)/.config/fleet-security/$target/ssh-fleet.conf"
+  if [[ ! -e "$source" && ! -L "$source" ]]; then
+    return 0
+  fi
+  [[ -f "$source" && ! -L "$source" && -s "$source" ]] ||
+    die "invalid private fleet ssh config: $source"
+  bytes="$(LC_ALL=C wc -c <"$source")" || return 1
+  ((bytes <= 65536)) || die "private fleet ssh config is too large: $source"
+  expected="$(dev_server_declared_snapshot "$(dirname "$source")" ssh-fleet.conf)" || return 1
+  cp -p "$source" "$stage/ssh-fleet.conf" || return 1
+  actual="$(dev_server_declared_snapshot "$stage" ssh-fleet.conf)" || return 1
+  [[ "$expected" == "$actual" ]] || die 'private fleet ssh config changed while staging; rerun'
+}
+
+dotfiles_install_ssh_fleet() {
+  local home source config candidate status
+
+  source="$(dev_server_assets_dir)/security/ssh-fleet.conf"
+  if [[ ! -e "$source" && ! -L "$source" ]]; then
+    return 0
+  fi
+  [[ -f "$source" && ! -L "$source" && -s "$source" ]] ||
+    die "invalid staged fleet ssh config: $source"
+  require_cmd ssh
+  grep -Eq '^[[:space:]]*Host[[:space:]]+[^[:space:]]' "$source" ||
+    die "staged fleet ssh config has no Host stanzas: $source"
+  ssh -G -F "$source" localhost </dev/null >/dev/null 2>&1 ||
+    die "invalid OpenSSH syntax in fleet ssh config: $source"
+
+  home="$(dev_server_home)"
+  config="$home/.ssh/config"
+  if [[ -L "$config" || ( -e "$config" && ! -f "$config" ) ]]; then
+    die "ssh config must be a regular file or absent: $config"
+  fi
+  candidate="$(mktemp "${TMPDIR:-/tmp}/dev-server-ssh-config.XXXXXX")" || return 1
+  if ! python3 - "$home" "$config" >"$candidate" <<'PY'; then
+import pathlib
+import re
+import shlex
+import sys
+
+home, config_path = sys.argv[1], pathlib.Path(sys.argv[2])
+if re.search(r'[\n\r"]', home):
+    raise SystemExit("home directory contains unsupported characters")
+existing = config_path.read_text(encoding="utf-8") if config_path.exists() else ""
+include_target = f"{home}/.ssh/config.d/*"
+accepted = {"config.d/*", "~/.ssh/config.d/*", include_target}
+has_include = False
+for raw_line in existing.splitlines():
+    stripped = raw_line.strip()
+    if not stripped or stripped.startswith("#"):
+        continue
+    match = re.match(r"^([A-Za-z]+)(?:[ \t]+|[ \t]*=[ \t]*)(.*)$", stripped)
+    if not match:
+        continue
+    keyword = match.group(1).lower()
+    if keyword in ("host", "match"):
+        break
+    if keyword == "include":
+        try:
+            tokens = shlex.split(match.group(2))
+        except ValueError:
+            tokens = match.group(2).split()
+        if any(token in accepted for token in tokens):
+            has_include = True
+            break
+if has_include:
+    sys.stdout.write(existing)
+else:
+    quoted = f'"{include_target}"' if any(ch.isspace() for ch in include_target) else include_target
+    header = f"# Managed host includes\nInclude {quoted}\n"
+    if existing:
+        if existing.startswith("\n"):
+            sys.stdout.write(header + existing)
+        else:
+            sys.stdout.write(header + "\n" + existing)
+    else:
+        sys.stdout.write(header)
+PY
+    rm -f -- "$candidate"
+    return 1
+  fi
+  if ! ssh -G -F "$candidate" localhost </dev/null >/dev/null 2>&1; then
+    rm -f -- "$candidate"
+    die "resulting ssh config failed OpenSSH validation: $config"
+  fi
+
+  if ! ensure_directory "$home/.ssh" 0700 ||
+    ! ensure_directory "$home/.ssh/config.d" 0700 ||
+    ! install_managed_file "$source" "$home/.ssh/config.d/00-fleet" 0600 ssh.fleet; then
+    rm -f -- "$candidate"
+    return 1
+  fi
+  if install_managed_file "$candidate" "$config" 0600 ssh.config; then
+    status=0
+  else
+    status=$?
+  fi
+  rm -f -- "$candidate" || return 1
+  ((status == 0)) || return "$status"
+  ssh -G -F "$config" localhost </dev/null >/dev/null 2>&1 ||
+    die "installed ssh config failed OpenSSH validation: $config"
+}
+
 dotfiles_install_files() {
   local home
   local status
@@ -322,6 +430,7 @@ dotfiles_install() {
   require_cmd find git python3
   dotfiles_install_dirs "$1" || return 1
   dotfiles_install_files || return 1
+  dotfiles_install_ssh_fleet || return 1
   tmux_reload_if_changed || return 1
   dotfiles_retire_tmux_plugins || return 1
   dotfiles_retire_tpm || return 1

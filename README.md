@@ -149,8 +149,14 @@ remain open.
 
 both macs need homebrew and the app store version of tailscale, installed
 manually and signed in. install `KakaoTalk` from the app store separately on
-the air. render each mac's private firewall anchor with
+the air. render the tailnet policy, each mac's private firewall anchor, and
+each workstation's fleet ssh config (`pro`/`macbook`, `desktop`,
+`dev-server`/`devbox`, `huawei`/`arch`) from `assets/security/fleet.json` and
+private `bindings.json` with
 [`scripts/render-fleet-network`](scripts/render-fleet-network) before apply.
+when `~/.config/fleet-security/<target>/ssh-fleet.conf` is present, apply
+installs it as `~/.ssh/config.d/00-fleet` and ensures `~/.ssh/config` includes
+it before any `Host` block.
 the [fleet network procedure](docs/desktop-mosh.md#render-and-activate-the-fleet-network)
 defines `bindings.json` and migration from the legacy desktop policy.
 linux targets the owned huawei laptop and gigabyte tower. clean installs use

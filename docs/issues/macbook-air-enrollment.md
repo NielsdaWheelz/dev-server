@@ -11,8 +11,9 @@ policy still need qualification.
 at the air's console, bind its [live uuid](../../README.md#commission-a-macos-target).
 install homebrew and the app store versions of tailscale and `KakaoTalk`
 manually. sign in to tailscale and [render and publish the fleet policy](../desktop-mosh.md#render-and-activate-the-fleet-network)
-with the air's two addresses. deliver its private anchor and leave remote
-login off.
+with the air's two addresses. deliver its private `macos.pf.conf` and
+`ssh-fleet.conf` under `~/.config/fleet-security/air/` and leave remote login
+off.
 
 before cold `./workstation apply`, enroll air's ssh public key on macbook,
 desktop and arch for `nnandal`, and on devbox for `niels` only. restrict the key
