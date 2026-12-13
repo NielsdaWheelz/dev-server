@@ -35,7 +35,7 @@
     {
       "src": ["air"],
       "dst": ["macbook", "arch", "desktop", "devbox"],
-      "ip": ["tcp:22", "udp:60000-61000", "tcp:8443"]
+      "ip": ["tcp:22", "udp:60000-61000"]
     }
   ],
   "testAccept": {
@@ -50,8 +50,7 @@
       "arch": ["macbook", "arch", "desktop", "devbox"],
       "desktop": ["macbook", "arch", "desktop", "devbox"],
       "devbox": ["macbook", "arch", "desktop", "devbox"],
-      "phone": ["macbook", "arch", "desktop", "devbox"],
-      "air": ["macbook", "arch", "desktop", "devbox"]
+      "phone": ["macbook", "arch", "desktop", "devbox"]
     },
     "udp:60000-61000": {
       "macbook": ["desktop", "devbox"],

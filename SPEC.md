@@ -19,8 +19,9 @@ acceptance and cleanup.
 ./devbox {help|--help|-h}
 ```
 
-`apply` updates rolling host packages, the canonical codex cli and account
-daemons, installs skid, bootstraps missing claude and applies configuration.
+`apply` updates rolling host packages and the canonical codex cli, bootstraps
+missing claude and applies configuration. skid hosts also install skid and
+maintain the codex account daemons.
 working native claude is adopted without maintenance. there is no gateway-only,
 configuration-only, offline or separate upgrade command. only devbox receives
 skid's authoritative yaml; standalone skid owns uninstall. apply does not discard
@@ -32,9 +33,11 @@ containing one `<target> <IOPlatformUUID>` line. at the console, create the
 directory with `sudo install -d -o root -g wheel -m 0755 /etc/dev-server` and
 write the target and the live uuid from `ioreg`. [commissioning commands](README.md#commission-a-macos-target).
 commission each replacement with its own live uuid. an invalid or mismatched
-binding fails before staging. `air` applies the shared cli and skid configuration
-with on-demand codex and deferred universal memory. `verify-mosh` requires the
-commissioned `macbook`.
+binding fails before staging. for battery life, `air` installs stock homebrew
+tmux and the canonical codex, claude and antigravity tools, wrappers and status
+displays. it skips local skid, patched tmux, agy fleet enrollment, universal
+memory and eager codex daemon activation. run skid on remote hosts via ssh or
+mosh until skid2 is ready. `verify-mosh` requires the commissioned `macbook`.
 
 signed skid v0.24.2 and unified apply are deployed on macbook and devbox. their
 approved terminal cutovers are complete. memory profiles and collectors pass
@@ -50,7 +53,7 @@ remaining qualification is recorded
 | homebrew | update metadata and upgrade declared formulae and casks |
 | pacman/yay | full `pacman -Syu` with declared packages, then declared aur packages |
 | ubuntu apt | refresh metadata and reconcile declared packages to repository candidates |
-| tmux | pinned upstream source and pane-client patch; stage with `scripts/stage-tmux`; activate in the fleet quiet window |
+| tmux | stock homebrew on air; skid hosts stage the patched pin with `scripts/stage-tmux` and activate in the fleet quiet window |
 | codex official native installer | bootstrap missing codex; maintain working native codex on every apply, then revalidate |
 | skid bootstrap | verify the reviewed bootstrap, then install the latest signed stable release |
 | claude official native installer | bootstrap missing claude; adopt working native claude; maintenance awaits the upstream activation fix |
@@ -91,8 +94,9 @@ per-mac pf anchors. the administrator reviews and activates the policy in
 tailscale. [schema and desktop policy migration](docs/desktop-mosh.md#render-and-activate-the-fleet-network).
 devbox retains operator ssh and private skid/memory routes. skid retains its
 direct computer mesh and phone access on 8443. the two retired computers
-receive no grants and their membership is revoked. air may initiate ssh, mosh
-and skid to the four fleet computers. it has zero inbound overlay grants.
+receive no grants and their membership is revoked. air may initiate only ssh
+and mosh to macbook, arch, desktop and devbox. tcp 8443 and `tag:nexus-prod` are
+denied from air, and air has zero inbound overlay grants.
 
 workstation apply installs key-only, non-root openssh for `nnandal`, preserving
 keys and required local forwarding. prove fresh operator-key login before
@@ -138,7 +142,8 @@ a later subsystem failure can leave earlier changes applied; rerun after repair.
 there is no whole-host transaction or duplicated all-host admission gate.
 
 host apply stages its declared inputs, then installs packages, dotfiles, personal
-policy, ai tools, memory and skid before native daemon maintenance. the final
+policy and ai tools. skid hosts continue with memory, skid and native daemon
+maintenance. the final
 activation runs in a target-local one-shot so it survives the invoking daemon's
 loss. an unresolved result blocks another activation; inspect
 `~/.local/state/dev-server/apply.json` and actual owners before retrying. this is
@@ -154,9 +159,9 @@ literal ignored repo `.env`, or an interactive prompt. validate credentials
 before host changes.
 
 macos applies `packages/Brewfile` then the target layer after one homebrew
-metadata refresh. the shared layer supplies build dependencies for cold tmux
-bootstrap. an existing tmux is subject to pin verification and the quiet-window
-replacement contract.
+metadata refresh. the pro layer supplies the patched-tmux build dependencies,
+and apply verifies the installed pin. replacements follow the quiet-window
+contract. the air layer supplies stock tmux.
 
 ansible owns ubuntu packages, privileged configuration, and native handlers.
 it consumes the staged controller closure and reports real changes. native
@@ -457,8 +462,7 @@ four cells of margin. the desktop usage band owns reset countdowns.
 the configured native machines are macbook, arch, desktop and devbox.
 each machine uses its own collector configuration and credentials. the
 installer verifies the collector declares the intended machine before applying
-its bundle. air stages and installs no bundle pending its own
-[memory enrollment](docs/issues/macbook-air-memory.md).
+its bundle. air skips memory staging and installation.
 [desktop enrollment](README.md#enroll-the-desktop).
 
 jarvis hosts the single archive/tree/view/search library and private memory
@@ -640,8 +644,8 @@ permanent signing backups. dated evidence remains in
 reviewed signed release version and source sha. the signed archive must match
 both before the installer changes services or selects the release. apply checks
 the installed identity again after startup.
-an absent reviewed release yields action required before either top-level apply
-begins. the signed skid release includes its managed session runtime.
+an absent reviewed release yields action required before apply proceeds on a
+skid host. the signed skid release includes its managed session runtime.
 skid owns installation, dependencies, runtime admission,
 readiness and eligible release cleanup. a terminal-runtime replacement requiring
 maintenance returns action required; host apply never stops tmux or rewrites its
@@ -649,8 +653,8 @@ checkpoint. an incompatible or unauthenticated release fails rather than changin
 trust.
 
 only devbox receives `assets/skidbladnir/config.yaml` at its authoritative xdg
-configuration path, followed by `skid apply`. workstations consume the ordinary
-installer and enrolled state; they receive no copied desired yaml. membership,
+configuration path, followed by `skid apply`. macbook, arch and desktop consume
+the ordinary installer and enrolled state; they receive no copied desired yaml. membership,
 order and stable machine handles belong to skid's `connect`/`join`, never a
 second roster here. omit shell to retain each host's login shell, and omit
 desktop default to retain self-selection. `terminal: ghostty` keeps the mac's

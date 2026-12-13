@@ -1,2 +1,10 @@
+brew "autoconf"
+brew "automake"
+brew "jemalloc"
+brew "libevent"
+brew "ncurses"
 brew "node"
+brew "pkgconf"
+brew "utf8proc"
+
 cask "gcloud-cli"

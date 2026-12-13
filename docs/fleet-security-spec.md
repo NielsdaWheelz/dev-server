@@ -148,11 +148,16 @@ would also authorize old or newly enrolled devices.
 | desktop | macbook, devbox | udp `60000–61000`, mosh |
 | macbook, arch, devbox, desktop | macbook, arch, devbox, desktop | tcp `8443`, direct skid peer access |
 | enrolled android phone | macbook, arch, devbox, desktop | tcp `8443`, direct skid client access |
-| enrolled air | macbook, arch, devbox, desktop | tcp `22` and `8443`, udp `60000–61000` |
+| enrolled air | macbook, arch, devbox, desktop | tcp `22` for ssh, udp `60000–61000` for mosh |
 | any device | air | no inbound overlay grants |
 | production | any other tailnet device | none |
 | retired `skq-linux`, `niels-desktop` | any device | none; revoke membership and associated access |
 | other unidentified devices | any device | none until explicitly admitted |
+
+air is an outbound-only thin client for battery life. run skid on a peer over
+ssh or mosh until skid2 is ready. air skips patched tmux, memory and eager codex
+daemon activation. tcp `8443` to every peer and all access to `tag:nexus-prod`
+are denied from air.
 
 [`fleet.json`](../assets/security/fleet.json) declares the symbolic grants and
 independent test expectations. [`scripts/render-fleet-network`](../scripts/render-fleet-network)
@@ -406,7 +411,7 @@ local/static proof, hosted ci and installed/live acceptance are distinct.
 | source and bootstrap | focused policy/rendering checks; native syntax/config validation; future dev-server host applies and nexus releases preserve the same closed ingress; repeat apply is inert for unchanged owned policy |
 | operator access | fresh key-authenticated ssh from macbook and arch to each permitted destination; host-key verification preserved; existing editor/forwarding journey works |
 | tailnet containment | built-in policy allow/deny tests plus live denied production-to-workstation/devbox probes; use `22/8443` targets first proved listening and reachable from an allowed source in the same overlay family; production public egress still works |
-| skid | macbook, arch, desktop and devbox reach one another and accept phone terminal connections. air can initiate to those peers and is excluded from inbound phone-to-peer terminal checks. pairing and active work survive, with no funnel |
+| skid | macbook, arch, desktop and devbox reach one another and accept phone terminal connections. air reaches those peers over ssh and mosh and is denied direct tcp `8443`. pairing and active work survive, with no funnel |
 | workstation physical network | fresh probes from another device on the same lan fail for ssh, skid backend, developer/debug and observed sharing listeners; permitted tailscale connections still work; external ipv6 checked where routed |
 | public vps perimeter | fresh external probes to `22/80/443/8443` and all observed app/admin/database listeners fail on both public address families; all firewall attachments checked; udp transport exception documented |
 | public nexus | dns uses the named tunnel; direct-origin HTTPS with the correct host/SNI fails; version is exact-source and uncached; signed-in browser/android/extension plus anonymous share work without extra login |

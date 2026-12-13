@@ -24,7 +24,7 @@ EXPECTED = [
     (["desktop"], ["macbook", "devbox"], ["tcp:22", "udp:60000-61000"]),
     (["macbook"], ["desktop", "devbox"], ["udp:60000-61000"]),
     ([*PEERS, "phone"], list(PEERS), ["tcp:8443"]),
-    (["air"], list(PEERS), ["tcp:22", "udp:60000-61000", "tcp:8443"]),
+    (["air"], list(PEERS), ["tcp:22", "udp:60000-61000"]),
 ]
 
 
@@ -126,10 +126,13 @@ class FleetNetworkTests(unittest.TestCase):
                     client = f"air{suffix}"
                     self.assertIn(f"{TAG}:22", by_source[client, "tcp"]["deny"])
                     self.assertIn(f"{TAG}:8443", by_source[client, "tcp"]["deny"])
+                    for port in (60000, 61000):
+                        self.assertIn(f"{TAG}:{port}", by_source[client, "udp"]["deny"])
                     for host in PEERS:
-                        for proto, ports in (("tcp", (22, 8443)), ("udp", (60000, 61000))):
-                            for port in ports:
-                                self.assertIn(f"{host}{suffix}:{port}", by_source[client, proto]["accept"])
+                        self.assertIn(f"{host}{suffix}:22", by_source[client, "tcp"]["accept"])
+                        self.assertIn(f"{host}{suffix}:8443", by_source[client, "tcp"]["deny"])
+                        for port in (60000, 61000):
+                            self.assertIn(f"{host}{suffix}:{port}", by_source[client, "udp"]["accept"])
                         for port in (59999, 61001):
                             self.assertIn(f"{host}{suffix}:{port}", by_source[client, "udp"]["deny"])
                     for source in [*(host + suffix for host in REQUIRED), TAG]:
@@ -151,7 +154,7 @@ class FleetNetworkTests(unittest.TestCase):
                         "local": (mac,),
                         "ssh": ("arch", "desktop", "air") if mac == "macbook" else (),
                         "mosh": ("desktop", "air") if mac == "macbook" else (),
-                        "skid": (*PEERS, "phone", "air") if mac == "macbook" else (),
+                        "skid": (*PEERS, "phone") if mac == "macbook" else (),
                     }.items():
                         self.assertEqual(members[table], {value["hosts"][name + s] for name in names for s in SUFFIXES})
                     self.assertLessEqual(members["mosh"], members["ssh"])

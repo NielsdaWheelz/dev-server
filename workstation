@@ -102,12 +102,13 @@ workstation_snapshot() {
   (($# == 1)) || die 'workstation_snapshot needs one declared-input root'
   local root="$1" agy_input
   local -a private_inputs=()
-  if [[ "$workstation_target" != air && -d "$root/secrets/memory/bundle/$workstation_target" ]]; then
-    private_inputs+=("secrets/memory/bundle/$workstation_target")
+  if [[ "$workstation_target" != air ]]; then
+    if [[ -d "$root/secrets/memory/bundle/$workstation_target" ]]; then
+      private_inputs+=("secrets/memory/bundle/$workstation_target")
+    fi
+    agy_input="$(skidbladnir_agy_input "$root")" || return 1
+    if [[ -n "$agy_input" ]]; then private_inputs+=("$agy_input"); fi
   fi
-
-  agy_input="$(skidbladnir_agy_input "$root")" || return 1
-  if [[ -n "$agy_input" ]]; then private_inputs+=("$agy_input"); fi
   dev_server_declared_snapshot "$root" lib assets ${workstation_manifests[@]+"${workstation_manifests[@]}"} \
     ${private_inputs[@]+"${private_inputs[@]}"}
 }
@@ -154,15 +155,17 @@ workstation_stage_declared_inputs() {
     die 'could not stage workstation assets'
   cp -Rp "$base_dir/lib" "$workstation_declared_stage/lib" ||
     die 'could not stage workstation libraries'
-  if [[ "$workstation_target" != air && -d "$base_dir/secrets/memory/bundle/$workstation_target" ]]; then
-    install -d -m 0700 "$workstation_declared_stage/secrets/memory/bundle" ||
-      die 'could not stage private memory configuration'
-    cp -Rp "$base_dir/secrets/memory/bundle/$workstation_target" \
-      "$workstation_declared_stage/secrets/memory/bundle/" ||
-      die 'could not stage private memory inputs'
+  if [[ "$workstation_target" != air ]]; then
+    if [[ -d "$base_dir/secrets/memory/bundle/$workstation_target" ]]; then
+      install -d -m 0700 "$workstation_declared_stage/secrets/memory/bundle" ||
+        die 'could not stage private memory configuration'
+      cp -Rp "$base_dir/secrets/memory/bundle/$workstation_target" \
+        "$workstation_declared_stage/secrets/memory/bundle/" ||
+        die 'could not stage private memory inputs'
+    fi
+    skidbladnir_stage_agy_input "$base_dir" "$workstation_declared_stage" ||
+      die 'could not stage the private agy account input'
   fi
-  skidbladnir_stage_agy_input "$base_dir" "$workstation_declared_stage" ||
-    die 'could not stage the private agy account input'
   for manifest in "${workstation_manifests[@]}"; do
     cp -p "$base_dir/$manifest" "$workstation_declared_stage/$manifest" ||
       die "could not stage workstation manifest $manifest"
@@ -257,8 +260,10 @@ workstation_preflight() {
 workstation_apply() {
   workstation_select_target
 
-  local memory_status status ai_status=0 before_pending account
-  skidbladnir_release_pin >/dev/null || return "$?"
+  local memory_status status ai_status=0 before_pending account=''
+  if [[ "$workstation_target" != air ]]; then
+    skidbladnir_release_pin >/dev/null || return "$?"
+  fi
   trap workstation_cleanup_on_exit EXIT
   trap 'exit 129' HUP
   trap 'exit 130' INT
@@ -271,12 +276,12 @@ workstation_apply() {
     personal_desktop_prepare_packages
   fi
   packages_install
-  if [[ "$workstation_platform" == macos ]]; then
-    tmux_bootstrap_macos_if_absent "$workstation_platform"
-  elif [[ "$workstation_platform" == arch ]]; then
+  if [[ "$workstation_platform" == arch ]]; then
     personal_arch_configure_remote_services
   fi
-  tmux_verify_pin "$(command -v tmux)"
+  if [[ "$workstation_target" != air ]]; then
+    tmux_verify_pin "$(command -v tmux)"
+  fi
   dotfiles_install "$workstation_platform"
   case "$workstation_target" in
   arch)
@@ -293,8 +298,10 @@ workstation_apply() {
   *) die "unsupported workstation target: $workstation_target" ;;
   esac
   before_pending=$((dev_server_result_actions + dev_server_result_deferrals))
-  account="$(skidbladnir_agy_input "$workstation_declared_stage")" || return 1
-  if [[ -n "$account" ]]; then account="$workstation_declared_stage/$account"; fi
+  if [[ "$workstation_target" != air ]]; then
+    account="$(skidbladnir_agy_input "$workstation_declared_stage")" || return 1
+    if [[ -n "$account" ]]; then account="$workstation_declared_stage/$account"; fi
+  fi
   if ai_install "$workstation_target" "$account"; then :; else
     ai_status=$?
     ((ai_status == 2)) || return "$ai_status"
@@ -308,18 +315,18 @@ workstation_apply() {
       memory_status=$?
       ((memory_status == 2)) || die 'could not install universal memory host configuration'
     fi
-  fi
-  if skidbladnir_apply "$workstation_platform"; then :; else
-    status=$?
-    ((status == 2)) || return "$status"
-  fi
-  if [[ "$workstation_target" != air ]] && ((ai_status == 0)); then
-    before_pending=$((dev_server_result_actions + dev_server_result_deferrals))
-    if activation_apply "$workstation_platform" "$workstation_target"; then :; else
+    if skidbladnir_apply "$workstation_platform"; then :; else
       status=$?
       ((status == 2)) || return "$status"
-      if ((dev_server_result_actions + dev_server_result_deferrals == before_pending)); then
-        render_result ACTION activation 'completion requires attention; inspect the activation result before retrying'
+    fi
+    if ((ai_status == 0)); then
+      before_pending=$((dev_server_result_actions + dev_server_result_deferrals))
+      if activation_apply "$workstation_platform" "$workstation_target"; then :; else
+        status=$?
+        ((status == 2)) || return "$status"
+        if ((dev_server_result_actions + dev_server_result_deferrals == before_pending)); then
+          render_result ACTION activation 'completion requires attention; inspect the activation result before retrying'
+        fi
       fi
     fi
   fi

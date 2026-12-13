@@ -11,8 +11,8 @@ nexus and jarvis run on devbox.
 ./devbox apply
 ```
 
-one apply maintains host packages, configuration, skid, antigravity cli and the
-three codex account daemons. finish important turns before daemon updates.
+one apply maintains host packages, configuration and ai tools. on skid hosts,
+it also maintains skid and the three codex account daemons. finish important turns before daemon updates.
 claude uses bootstrap/adoption. native package hooks can also
 interrupt services and workloads. tmux servers and panes are not restarted by
 host apply; an affected client may reconnect or need manual resume.
@@ -21,7 +21,7 @@ skid's reviewed [bootstrap pin](assets/skidbladnir/bootstrap-pin.json) selects
 the installer and an exact signed release for the paired worker. the managed
 cutover candidate waits for that release. only devbox receives authoritative
 personal yaml. full removal uses
-standalone `skid uninstall`; host apply installs skid again. herdr and
+standalone `skid uninstall`; apply on a skid host installs it again. herdr and
 herdr-mobile commands are retired; apply does not discard workers.
 
 signed skid v0.24.2 is deployed on macbook and devbox after their approved
@@ -37,7 +37,7 @@ manual action or unknown completion; `1` means failure; `64` means invalid
 invocation. after unknown completion, inspect the reported result before retrying.
 earlier completed changes remain after a failure.
 
-the fleet pins tmux 3.8 with skid's pane-client patch. `scripts/stage-tmux PATH`
+skid hosts pin tmux 3.8 with skid's pane-client patch. `scripts/stage-tmux PATH`
 builds a checked artifact at a new absolute path. apply verifies the pin and keeps
 terminal activation separate.
 
@@ -135,10 +135,12 @@ PY
 ```
 
 commission a replacement at its own console with its own live uuid. apply
-rejects an invalid or mismatched binding before staging. `air` uses outbound
-ssh, mosh and skid to the fleet, with remote login off. apply installs codex,
-claude, antigravity and skid. codex starts on demand, and universal memory
-enrollment is [deferred](docs/issues/macbook-air-memory.md).
+rejects an invalid or mismatched binding before staging. for battery life,
+`air` is an outbound-only ssh/mosh thin client. run skid on remote hosts over
+ssh or mosh until skid2 is ready. air omits local skid, patched tmux, tcp 8443
+access, agy fleet enrollment, universal memory and background codex daemon
+maintenance. apply still installs stock tmux, codex, claude and antigravity
+with their wrappers and status displays. keep remote login off.
 [physical enrollment and live checks](docs/issues/macbook-air-enrollment.md)
 remain open.
 
@@ -182,9 +184,10 @@ arch `apply` performs a full `pacman -Syu` with the declared packages before
 reconciling the aur manifest. this avoids unsupported partial upgrades.
 macos apply refreshes homebrew once, then applies [the shared brewfile](packages/Brewfile)
 and the target's [macbook](packages/Brewfile.macbook) or [air](packages/Brewfile.air)
-layer in order. it builds pinned tmux on a fresh mac where tmux is absent.
-replacing an existing tmux still requires the quiet-window procedure. apply
-verifies the app store tailscale installation and starts it when necessary.
+layer in order. air gets stock homebrew tmux. the pro layer supplies the build
+dependencies for `scripts/stage-tmux`. on the pro, put pinned tmux on the path
+before apply and use the quiet-window procedure for replacements. apply verifies
+the app store tailscale installation and starts it when necessary.
 
 host configuration is applied in order: native packages, dotfiles, exact-host
 personal policy, ai tools, supplied memory configuration, skid and account daemon
@@ -307,8 +310,8 @@ after a wrapper update so the route record and installed files agree.
 
 skid agent creation uses the separately provisioned managed route and explicit
 profile homes. shell launches remain owned by their terminals.
-provider settings own ordinary daemon auto-start. host apply starts/reuses, updates
-and checks each account daemon; skid only observes existing account quota
+provider settings own ordinary daemon auto-start. apply on skid hosts starts or reuses,
+updates and checks each account daemon; skid only observes existing account quota
 and terminal evidence. it neither manages daemon lifetime nor associates a
 provider conversation with a terminal.
 
@@ -458,7 +461,7 @@ intact. funnel and foreign owned handlers refuse activation.
 
 put the selected subscriber email alone in a mode `0600` file at
 `secrets/skidbladnir/agy-account` on the devbox apply controller. deliver the
-same private input to the workstation apply checkout on macbook, air, desktop, and
+same private input to the workstation apply checkout on macbook, desktop, and
 the huawei laptop (`arch`). workstation apply enrolls the owner `nnandal` on
 each of those targets. devbox apply passes the input to the owner `niels`.
 an absent input leaves local enrollment as it is. a conflicting existing

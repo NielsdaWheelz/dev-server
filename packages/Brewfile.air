@@ -1,3 +1,5 @@
+brew "tmux"
+
 cask "discord"
 cask "firefox"
 cask "jetbrains-gateway"

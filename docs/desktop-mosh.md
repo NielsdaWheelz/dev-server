@@ -11,8 +11,10 @@ on the pro, enable remote login for `nnandal`. allow incoming connections to
 `mosh-server` if the application firewall prompts. after a homebrew upgrade,
 check the current binary with
 `/usr/libexec/ApplicationFirewall/socketfilterfw --getappblocked "$(command -v mosh-server)"`.
-the air uses mosh outbound to macbook, arch, desktop and devbox. keep remote
-login off on the air.
+the air uses outbound ssh and mosh to macbook, arch, desktop and devbox. keep
+remote login off. until skid2 is ready, open a remote shell and run skid there.
+the air has no tcp `8443` grant. for battery life it uses stock tmux and skips
+local skid, memory and eager codex daemon activation.
 
 ## render and activate the fleet network
 

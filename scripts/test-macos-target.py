@@ -7,7 +7,6 @@ from pathlib import Path
 import plistlib
 import shlex
 import shutil
-import stat
 import subprocess
 import sys
 import tempfile
@@ -229,7 +228,7 @@ class MacosTargetTests(unittest.TestCase):
         self.command("ioreg", f"cat {shlex.quote(str(self.ioreg_output))}\necho failed >&2\nexit 4")
         self.assert_rejected(self.workstation("target"), "could not read IOPlatformUUID")
 
-    def test_air_apply_never_touches_pro_inputs(self):
+    def test_air_apply_uses_thin_client_path(self):
         self.bind(f"air {LIVE_UUID}\n")
         for path in (self.checkout / "secrets/memory/bundle/macbook/collector.json",
                      self.checkout / "secrets/memory/bundle/air/collector.json",
@@ -244,35 +243,45 @@ class MacosTargetTests(unittest.TestCase):
         (self.bin / "mktemp").unlink()
         receipt = self.root / "staged"
         self.instrument("lib/packages-macos.sh", "packages_install", f'''
-            [[ ! -e "$workstation_declared_stage/secrets/memory" ]] || exit 96
+            [[ "${{workstation_manifests[*]}}" == 'packages/Brewfile packages/Brewfile.air' ]] || exit 96
+            [[ ! -e "$workstation_declared_stage/secrets" ]] || exit 96
             mkdir -p {shlex.quote(str(receipt))}
             cp "$workstation_declared_stage"/packages/* {shlex.quote(str(receipt))}
             cp "$workstation_declared_stage/assets/security/macos.pf.conf" {shlex.quote(str(receipt))}
             echo packages >> {shlex.quote(str(self.calls))}
             return 0''')
-        self.command("tmux", '[ "$*" = -V ] && echo "tmux 3.8-skid6"')
-        for library, function, args in (
-            ("tmux", "tmux_bootstrap_macos_if_absent", "macos"),
-            ("dotfiles", "dotfiles_install", "macos"),
-            ("personal-macos", "personal_macos_apply", "air"),
-            ("skidbladnir", "skidbladnir_apply", "macos"),
-        ):
-            self.instrument(f"lib/{library}.sh", function,
-                            f'[[ "$*" == {args} ]] || exit 96\n'
-                            f'echo {function} >> {shlex.quote(str(self.calls))}\nreturn 0')
+        self.command("tmux", '''
+            case "$*" in
+                -V) echo "tmux 3.6a" ;;
+                "-N display-message -p #{pid}") echo "no server running on fixture" >&2; exit 1 ;;
+                *) exit 96 ;;
+            esac''')
+        self.instrument("lib/dotfiles.sh", "dotfiles_install", f'''
+            [[ "$*" == macos ]] || exit 96
+            tmux_report_binary_activation
+            echo dotfiles_install >> {shlex.quote(str(self.calls))}
+            return 0''')
+        self.instrument("lib/personal-macos.sh", "personal_macos_apply", f'''
+            [[ "$*" == air ]] || exit 96
+            echo personal_macos_apply >> {shlex.quote(str(self.calls))}
+            return 0''')
         self.instrument("lib/ai-tools.sh", "ai_install", f'''
-            [[ "$1" == air && "$2" == "$workstation_declared_stage/secrets/skidbladnir/agy-account" ]] || exit 96
-            [[ "$(cat "$2")" == owner@example.invalid ]] || exit 96
+            [[ $# == 2 && "$1" == air && -z "$2" ]] || exit 96
             echo ai_install >> {shlex.quote(str(self.calls))}
             return 0''')
-        for library, function in (("activation", "activation_check"), ("activation", "activation_apply"),
-                                  ("memory", "memory_install")):
-            self.instrument(f"lib/{library}.sh", function, self.tripwire(function))
+        for library, functions in {
+            "activation": ("activation_check", "activation_apply"),
+            "memory": ("memory_install",),
+            "skidbladnir": ("skidbladnir_release_pin", "skidbladnir_apply", "skidbladnir_agy_input",
+                            "skidbladnir_stage_agy_input"),
+            "tmux": ("tmux_verify_pin",),
+        }.items():
+            for function in functions:
+                self.instrument(f"lib/{library}.sh", function, self.tripwire(function))
         result = self.workstation("apply")
         self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "UP TO DATE  air\n", ""))
         self.assertEqual(self.calls.read_text().splitlines(), [
-            "packages", "tmux_bootstrap_macos_if_absent", "dotfiles_install", "personal_macos_apply",
-            "ai_install", "skidbladnir_apply",
+            "packages", "dotfiles_install", "personal_macos_apply", "ai_install",
         ])
         self.assertEqual({path.name for path in receipt.iterdir()}, {"Brewfile", "Brewfile.air", "macos.pf.conf"})
         for name in ("Brewfile", "Brewfile.air"):
@@ -543,14 +552,22 @@ POLICY
             self.assertIn(f"sudo /usr/sbin/sshd -T -C user=nnandal,host=localhost,addr={peer},laddr={peer},lport=22",
                           calls)
 
-    def test_brewfile_layers_and_exact_air_casks(self):
+    def test_brewfile_layers_preserve_pro_inventory(self):
         core, macbook, air = [(ROOT / "packages" / name).read_text().splitlines() for name in BREWFILES]
-        self.assertEqual(sum(line.startswith("brew ") for line in core), 31)
-        self.assertEqual(sum(line.startswith("cask ") for line in core), 2)
-        self.assertEqual(macbook, ['brew "node"', 'cask "gcloud-cli"'])
-        self.assertFalse(set(macbook) & set(core))
-        self.assertEqual(air, [f'cask "{name}"' for name in ("discord", "firefox", "jetbrains-gateway",
-                         "roam-research", "slack", "space-rabbit", "vlc", "whatsapp")])
+        # The Pro's original 32 formulae and 3 casks before the Brewfile split.
+        formulae = ("atuin autoconf automake bat direnv eza fd fzf gh git git-delta jemalloc jq lazygit "
+                    "libevent mise mosh ncurses node openssh pkgconf python qrencode ripgrep shellcheck "
+                    "shfmt utf8proc uv yazi zoxide zsh-autosuggestions zsh-syntax-highlighting").split()
+        pro_casks = ("font-meslo-for-powerlevel10k", "gcloud-cli", "ghostty")
+        self.assertEqual(sorted(filter(None, core + macbook)),
+                         [f'brew "{name}"' for name in formulae] + [f'cask "{name}"' for name in pro_casks])
+        self.assertEqual(list(filter(None, macbook)), [
+            *(f'brew "{name}"' for name in "autoconf automake jemalloc libevent ncurses node pkgconf utf8proc".split()),
+            'cask "gcloud-cli"',
+        ])
+        self.assertEqual(air, ['brew "tmux"', "", *(f'cask "{name}"' for name in (
+            "discord", "firefox", "jetbrains-gateway", "roam-research", "slack", "space-rabbit", "vlc", "whatsapp",
+        ))])
 
     def test_homebrew_validates_and_applies_layers_in_order(self):
         self.prepare_tailscale()
@@ -584,96 +601,6 @@ POLICY
             *(f"bundle --upgrade --file {self.checkout / 'packages' / name} 1" for name in ("Brewfile", "Brewfile.air")),
             "list --versions --formula", "list --versions --cask",
         ])
-
-    def tmux_fixture(self, during_build=""):
-        isolated = self.root / "isolated-bin"
-        isolated.mkdir()
-        for name in ("awk", "basename", "cat", "chmod", "dirname", "mkdir", "mktemp", "rm", "stat", "tr", "uname"):
-            (isolated / name).symlink_to(shutil.which(name))
-        (isolated / "python3").symlink_to(sys.executable)
-        target = self.home / ".local/bin/tmux"
-        command = f'''
-            source lib/common.sh
-            source lib/tmux.sh
-            export PATH={shlex.quote(str(isolated))}
-            tmux_build_pinned() {{
-                echo "$1" >> {shlex.quote(str(self.calls))}
-                printf '%s\\n' '#!/bin/sh' 'echo tmux 3.8-skid6' >"$1"
-                chmod 0755 "$1"
-                {during_build}
-            }}
-        '''
-        return isolated, target, command
-
-    def test_tmux_bootstrap_only_builds_when_absent_on_macos(self):
-        isolated, target, command = self.tmux_fixture()
-        command += '''
-            tmux_bootstrap_macos_if_absent "$1"
-            if [[ "$2" == verify ]]; then tmux_verify_pin "$(command -v tmux)"; fi'''
-        self.assertEqual(self.shell(command, "arch", "skip").returncode, 0)
-        self.assertFalse(target.parent.exists())
-        existing = isolated / "tmux"
-        existing.write_text("#!/bin/sh\nexit 96\n")
-        existing.chmod(0o755)
-        self.assertEqual(self.shell(command, "macos", "skip").returncode, 0)
-        self.assertFalse(target.parent.exists())
-        existing.unlink()
-        target.parent.mkdir(parents=True)
-        for symlink in (False, True):
-            if symlink:
-                target.symlink_to("absent")
-            else:
-                target.write_text("existing non-executable\n")
-            self.assertEqual(self.shell(command, "macos", "skip").returncode, 0)
-            self.assertEqual(target.is_symlink(), symlink)
-            if not symlink:
-                self.assertEqual(target.read_text(), "existing non-executable\n")
-            target.unlink()
-        target.parent.rmdir()
-        target.parent.parent.rmdir()
-        self.assertFalse(self.calls.exists())
-        result = self.shell(command, "macos", "verify")
-        self.assertEqual((result.returncode, result.stderr), (0, ""))
-        self.assertIn("INSTALLED  tmux: 3.8-skid6\n", result.stdout)
-        candidates = self.calls.read_text().splitlines()
-        self.assertEqual(len(candidates), 1)
-        candidate = Path(candidates[0])
-        self.assertEqual((candidate.name, candidate.parent.parent), ("tmux", target.parent))
-        self.assertTrue(candidate.parent.name.startswith(".tmux-bootstrap."))
-        self.assertEqual(list(target.parent.iterdir()), [target])
-        self.assertEqual(stat.S_IMODE(target.parent.stat().st_mode), 0o755)
-
-    def test_tmux_retry_adds_local_path_exactly_once(self):
-        isolated, target, command = self.tmux_fixture()
-        target.parent.mkdir(parents=True)
-        target.write_text("#!/bin/sh\necho tmux 3.8-skid6\n")
-        target.chmod(0o755)
-        command += '''
-            tmux_bootstrap_macos_if_absent macos
-            tmux_verify_pin "$(command -v tmux)"
-            tmux_bootstrap_macos_if_absent macos
-            # Even an existing non-executable at the local path must not duplicate PATH.
-            chmod 0644 "$(command -v tmux)"
-            tmux_bootstrap_macos_if_absent macos
-            printf '%s\n' "$PATH"
-        '''
-        result = self.shell(command)
-        self.assertEqual((result.returncode, result.stdout, result.stderr),
-                         (0, f"{target.parent}:{isolated}\n", ""))
-        self.assertFalse(self.calls.exists())
-
-    def test_tmux_bootstrap_never_clobbers_a_concurrent_install(self):
-        target = self.home / ".local/bin/tmux"
-        _, _, command = self.tmux_fixture(
-            f"echo 'concurrent binary' >{shlex.quote(str(target))}"
-        )
-        result = self.shell(command + "tmux_bootstrap_macos_if_absent macos")
-        self.assertEqual(result.returncode, 1)
-        self.assertIn("tmux appeared during bootstrap", result.stderr)
-        self.assertNotIn("INSTALLED  tmux", result.stdout)
-        self.assertTrue(self.calls.exists())
-        self.assertEqual(target.read_text(), "concurrent binary\n")
-        self.assertEqual(list(target.parent.iterdir()), [target])
 
     @unittest.skipUnless(os.path.exists("/usr/bin/expect"), "verify-mosh requires /usr/bin/expect")
     def test_verify_mosh_help_anywhere_and_air_rejected_before_transport(self):
