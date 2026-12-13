@@ -297,19 +297,17 @@ workstation_apply() {
   macbook | air) personal_macos_apply "$workstation_target" ;;
   *) die "unsupported workstation target: $workstation_target" ;;
   esac
-  before_pending=$((dev_server_result_actions + dev_server_result_deferrals))
   if [[ "$workstation_target" != air ]]; then
+    before_pending=$((dev_server_result_actions + dev_server_result_deferrals))
     account="$(skidbladnir_agy_input "$workstation_declared_stage")" || return 1
     if [[ -n "$account" ]]; then account="$workstation_declared_stage/$account"; fi
-  fi
-  if ai_install "$workstation_target" "$account"; then :; else
-    ai_status=$?
-    ((ai_status == 2)) || return "$ai_status"
-    if ((dev_server_result_actions + dev_server_result_deferrals == before_pending)); then
-      render_result ACTION 'AI tools' 'installation requires attention'
+    if ai_install "$workstation_target" "$account"; then :; else
+      ai_status=$?
+      ((ai_status == 2)) || return "$ai_status"
+      if ((dev_server_result_actions + dev_server_result_deferrals == before_pending)); then
+        render_result ACTION 'AI tools' 'installation requires attention'
+      fi
     fi
-  fi
-  if [[ "$workstation_target" != air ]]; then
     if memory_install "$workstation_platform" "$workstation_target" \
       "$workstation_declared_stage/secrets/memory/bundle/$workstation_target"; then :; else
       memory_status=$?

@@ -265,12 +265,9 @@ class MacosTargetTests(unittest.TestCase):
             [[ "$*" == air ]] || exit 96
             echo personal_macos_apply >> {shlex.quote(str(self.calls))}
             return 0''')
-        self.instrument("lib/ai-tools.sh", "ai_install", f'''
-            [[ $# == 2 && "$1" == air && -z "$2" ]] || exit 96
-            echo ai_install >> {shlex.quote(str(self.calls))}
-            return 0''')
         for library, functions in {
             "activation": ("activation_check", "activation_apply"),
+            "ai-tools": ("ai_install",),
             "memory": ("memory_install",),
             "skidbladnir": ("skidbladnir_release_pin", "skidbladnir_apply", "skidbladnir_agy_input",
                             "skidbladnir_stage_agy_input"),
@@ -281,7 +278,7 @@ class MacosTargetTests(unittest.TestCase):
         result = self.workstation("apply")
         self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "UP TO DATE  air\n", ""))
         self.assertEqual(self.calls.read_text().splitlines(), [
-            "packages", "dotfiles_install", "personal_macos_apply", "ai_install",
+            "packages", "dotfiles_install", "personal_macos_apply",
         ])
         self.assertEqual({path.name for path in receipt.iterdir()}, {"Brewfile", "Brewfile.air", "macos.pf.conf"})
         for name in ("Brewfile", "Brewfile.air"):
@@ -601,6 +598,31 @@ POLICY
             *(f"bundle --upgrade --file {self.checkout / 'packages' / name} 1" for name in ("Brewfile", "Brewfile.air")),
             "list --versions --formula", "list --versions --cask",
         ])
+
+    def test_homebrew_clears_command_hash_after_bundle(self):
+        self.prepare_tailscale()
+        self.command("pgrep", "exit 0")
+        self.command("open", self.tripwire("open"))
+        fallback = self.root / "fallback-bin"
+        fallback.mkdir()
+        old_tool = fallback / "fresh-brew-tool"
+        old_tool.write_text("#!/bin/sh\necho old\n")
+        old_tool.chmod(0o755)
+        new_tool = self.bin / "fresh-brew-tool"
+        self.command("brew", f'''
+            if [ "$1" = bundle ]; then
+                printf '#!/bin/sh\\necho new\\n' > {shlex.quote(str(new_tool))}
+                chmod 0755 {shlex.quote(str(new_tool))}
+            fi
+            exit 0''')
+        command = f'''PATH={shlex.quote(str(self.bin))}:{shlex.quote(str(fallback))}:"$PATH"
+            source lib/common.sh; source lib/packages-macos.sh
+            workstation_manifests=(packages/Brewfile)
+            fresh-brew-tool
+            packages_install >/dev/null
+            fresh-brew-tool'''
+        result = self.shell(command)
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "old\nnew\n", ""))
 
     @unittest.skipUnless(os.path.exists("/usr/bin/expect"), "verify-mosh requires /usr/bin/expect")
     def test_verify_mosh_help_anywhere_and_air_rejected_before_transport(self):

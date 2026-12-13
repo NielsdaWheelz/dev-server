@@ -33,11 +33,13 @@ containing one `<target> <IOPlatformUUID>` line. at the console, create the
 directory with `sudo install -d -o root -g wheel -m 0755 /etc/dev-server` and
 write the target and the live uuid from `ioreg`. [commissioning commands](README.md#commission-a-macos-target).
 commission each replacement with its own live uuid. an invalid or mismatched
-binding fails before staging. for battery life, `air` installs stock homebrew
-tmux and the canonical codex, claude and antigravity tools, wrappers and status
-displays. it skips local skid, patched tmux, agy fleet enrollment, universal
-memory and eager codex daemon activation. run skid on remote hosts via ssh or
-mosh until skid2 is ready. `verify-mosh` requires the commissioned `macbook`.
+binding fails before staging. for battery life and clean separation, `air` is a
+pure outbound-only ssh/mosh thin client: it installs stock homebrew tmux,
+shared cli/shell dotfiles, ghostty and its desktop apps, and skips local ai
+tools, prompts/configs, local skid, patched tmux, agy fleet enrollment,
+universal memory and codex daemon activation. run skid and coding agents on
+remote hosts via ssh or mosh until skid2 is ready. `verify-mosh` requires the
+commissioned `macbook`.
 
 signed skid v0.24.2 and unified apply are deployed on macbook and devbox. their
 approved terminal cutovers are complete. memory profiles and collectors pass
@@ -462,7 +464,8 @@ four cells of margin. the desktop usage band owns reset countdowns.
 the configured native machines are macbook, arch, desktop and devbox.
 each machine uses its own collector configuration and credentials. the
 installer verifies the collector declares the intended machine before applying
-its bundle. air skips memory staging and installation.
+its bundle. air runs no local coding agents and skips ai tools and memory
+staging and installation.
 [desktop enrollment](README.md#enroll-the-desktop).
 
 jarvis hosts the single archive/tree/view/search library and private memory

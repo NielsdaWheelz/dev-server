@@ -135,12 +135,13 @@ PY
 ```
 
 commission a replacement at its own console with its own live uuid. apply
-rejects an invalid or mismatched binding before staging. for battery life,
-`air` is an outbound-only ssh/mosh thin client. run skid on remote hosts over
-ssh or mosh until skid2 is ready. air omits local skid, patched tmux, tcp 8443
-access, agy fleet enrollment, universal memory and background codex daemon
-maintenance. apply still installs stock tmux, codex, claude and antigravity
-with their wrappers and status displays. keep remote login off.
+rejects an invalid or mismatched binding before staging. for battery life and
+clean separation, `air` is a pure outbound-only ssh/mosh thin client. run skid
+and coding agents on remote hosts over ssh or mosh until skid2 is ready. air
+installs stock tmux, shell/ghostty configuration and its thin-client apps, and
+omits local ai tools (`codex`, `claude`, `agy`), ai prompts/configs, local
+skid, patched tmux, tcp 8443 access, agy fleet enrollment, universal memory and
+background codex daemon maintenance. keep remote login off.
 [physical enrollment and live checks](docs/issues/macbook-air-enrollment.md)
 remain open.
 
@@ -333,7 +334,7 @@ does not make agents immune.
 
 the private [`NielsdaWheelz/prompts` repo](https://github.com/NielsdaWheelz/prompts)
 owns personal coding prompts for codex, claude and antigravity. run its `sync`
-on each host, including air, to publish changes for new sessions. on devbox, stop jarvis and its
+on each agent host to publish changes for new sessions. on devbox, stop jarvis and its
 contained host before publishing, then restart the same-release contained host
 and verify the effective thread before resuming cognition.
 the jarvis mcp server owns [memory orientation guidance](SPEC.md#native-memory-orientation).

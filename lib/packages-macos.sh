@@ -45,6 +45,7 @@ packages_install() {
   for manifest in "${workstation_manifests[@]}"; do
     HOMEBREW_NO_AUTO_UPDATE=1 brew bundle --upgrade --file "$dev_server_root/$manifest" || return 1
   done
+  hash -r
   packages_after="$(packages_macos_snapshot)" || return 1
 
   if [[ "$packages_after" != "$packages_before" ]]; then
