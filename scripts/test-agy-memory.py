@@ -59,7 +59,7 @@ class AgyMemoryTests(unittest.TestCase):
     def declare(self, connect):
         profile = {"account": "antigravity-personal", "provider": "antigravity",
                    "state_root": str(self.home / ".gemini"), "connect": connect, "bearer_env": BEARER, "url": URL}
-        self.profiles.write_text(json.dumps([profile]))
+        self.profiles.write_text(json.dumps([] if connect is None else [profile]))
 
     def registry(self, entry=None):
         self.target.parent.mkdir(parents=True, exist_ok=True)
@@ -92,6 +92,22 @@ class AgyMemoryTests(unittest.TestCase):
     def test_fresh_staging_preserves_other_servers(self):
         self.registry()
         self.assert_candidate(*self.render(), native())
+
+    def test_desktop_leaves_headerless_registry_untouched(self):
+        collector = json.loads(self.collector.read_bytes())
+        collector["machine"] = "desktop"
+        self.collector.write_text(json.dumps(collector))
+        self.registry({
+            "disabled": False,
+            "serverUrl": "https://dev-server.tail6340bd.ts.net:8445/v1/mcp/agy-personal",
+        })
+        before = self.target.read_bytes(), self.target.stat().st_ino
+        for connect in (True, False, None):
+            with self.subTest(connect=connect):
+                output, rows = self.render(connect)
+                self.assertEqual(rows, "")
+                self.assertEqual(list(output.iterdir()), [])
+                self.assertEqual((self.target.read_bytes(), self.target.stat().st_ino), before)
 
     def test_adds_missing_server_map_and_keeps_top_level_settings(self):
         self.target.parent.mkdir(parents=True)

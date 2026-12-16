@@ -85,8 +85,9 @@ def read_bindings(spec, bindings):
 def policy_tests(spec, enrolled):
     # Expectations are independent of the grants and PF rules emitted below.
     probes = {
-        "tcp": {22: "tcp:22", 443: None, 5432: None, 8443: "tcp:8443", 60000: None, 61000: None},
-        "udp": {22: None, 8443: None, 59999: None, 60000: "udp:60000-61000",
+        "tcp": {22: "tcp:22", 443: None, 5432: None, 8443: "tcp:8443", 8445: "tcp:8445",
+                60000: None, 61000: None},
+        "udp": {22: None, 8443: None, 8445: None, 59999: None, 60000: "udp:60000-61000",
                 61000: "udp:60000-61000", 61001: None},
     }
     tags = list(spec["tagOwners"])

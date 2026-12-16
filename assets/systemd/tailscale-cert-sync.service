@@ -1,0 +1,7 @@
+[Unit]
+After=network-online.target tailscaled.service
+Wants=network-online.target tailscaled.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/tailscale-cert-sync

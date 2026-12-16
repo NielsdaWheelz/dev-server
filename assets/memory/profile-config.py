@@ -109,10 +109,11 @@ def main() -> None:
         if provider == "antigravity":
             agy_connect = profile["connect"]
     output.mkdir(mode=0o700, parents=True, exist_ok=True)
-    try:
-        agy_memory(owner_home, output, mcp_url, bundle.with_name("clients.env") if agy_connect else None)
-    except (OSError, ValueError):
-        (output / "agy-action").touch()
+    if collector.machine != "desktop":
+        try:
+            agy_memory(owner_home, output, mcp_url, bundle.with_name("clients.env") if agy_connect else None)
+        except (OSError, ValueError):
+            (output / "agy-action").touch()
     for profile in profiles:
         root = Path(profile["state_root"])
         provider = profile["provider"]

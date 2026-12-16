@@ -103,7 +103,7 @@
     system: true
     state: present
 
-- name: Create root-owned Jarvis release directories
+- name: Create root-owned Jarvis release and helper directories
   ansible.builtin.file:
     path: "{{ item }}"
     state: directory
@@ -114,6 +114,7 @@
   loop:
     - /opt/jarvis
     - /opt/jarvis/releases
+    - /usr/local/libexec
 
 - name: Create private Jarvis state directory
   ansible.builtin.file:
@@ -124,14 +125,46 @@
     group: "{{ jarvis_service_group }}"
     mode: "0700"
 
-- name: Exclude Jarvis credentials from the root-local etckeeper repository
+- name: Exclude Jarvis credentials and TLS keys from the root-local etckeeper repository
   ansible.builtin.lineinfile:
     path: /etc/.gitignore
-    line: /jarvis/
+    line: "{{ item }}"
     create: true
     owner: root
     group: root
     mode: "0644"
+  loop:
+    - /jarvis/
+    - /tailscale-certs/
+
+- name: Create the Tailscale certificate readers group
+  ansible.builtin.group:
+    name: tailscale-certs
+    system: true
+
+- name: Install Tailscale certificate sync and its systemd declarations
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../../assets/systemd/{{ item.path | basename }}"
+    dest: "{{ item.path }}"
+    owner: root
+    group: root
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: /etc/tmpfiles.d/tailscale-certs.conf, mode: "0644" }
+    - { path: /usr/local/libexec/tailscale-cert-sync, mode: "0755" }
+    - { path: /etc/systemd/system/tailscale-cert-sync.service, mode: "0644" }
+    - { path: /etc/systemd/system/tailscale-cert-sync.timer, mode: "0644" }
+
+- name: Create the Tailscale certificate directory
+  ansible.builtin.command: systemd-tmpfiles --create /etc/tmpfiles.d/tailscale-certs.conf
+  changed_when: false
+
+- name: Enable daily Tailscale certificate sync
+  ansible.builtin.systemd_service:
+    name: tailscale-cert-sync.timer
+    daemon_reload: true
+    enabled: true
+    state: started
 
 - name: Bind native PostgreSQL to loopback
   ansible.builtin.lineinfile:

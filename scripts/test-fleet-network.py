@@ -25,7 +25,9 @@ EXPECTED = [
     (["desktop"], ["macbook", "devbox"], ["tcp:22", "udp:60000-61000"]),
     (["macbook"], ["desktop", "devbox"], ["udp:60000-61000"]),
     ([*PEERS, "phone"], list(PEERS), ["tcp:8443"]),
+    (["macbook", "desktop"], ["devbox"], ["tcp:8445"]),
     (["air"], list(PEERS), ["tcp:22", "udp:60000-61000"]),
+    (["air"], ["devbox"], ["tcp:8445"]),
 ]
 
 
@@ -87,8 +89,9 @@ class FleetNetworkTests(unittest.TestCase):
                     {"action": "accept", "src": ["autogroup:member"], "dst": ["autogroup:self"], "users": ["autogroup:nonroot"]},
                     {"action": "check", "src": ["autogroup:member"], "dst": ["autogroup:self"], "users": ["root"]},
                 ])
-                self.assertEqual(len(policy["grants"]), 6 if with_air else 5)
-                for grant, (src, dst, ports) in zip(policy["grants"], EXPECTED if with_air else EXPECTED[:-1]):
+                expected = [grant for grant in EXPECTED if with_air or "air" not in grant[0]]
+                self.assertEqual(len(policy["grants"]), len(expected))
+                for grant, (src, dst, ports) in zip(policy["grants"], expected):
                     for key, roles in (("src", src), ("dst", dst)):
                         self.assertEqual(grant[key], [name + suffix for name in roles
                                                       for suffix in (("",) if name == TAG else SUFFIXES)])
@@ -123,6 +126,8 @@ class FleetNetworkTests(unittest.TestCase):
                                              ("desktop", ("macbook", "devbox")), ("air", PEERS)):
                     if source in hosts:
                         for suffix in SUFFIXES:
+                            self.assertIn(f"devbox{suffix}:8445", by_source[source + suffix, "tcp"]["accept"])
+                            self.assertIn(f"devbox{suffix}:8445", by_source[source + suffix, "udp"]["deny"])
                             for destination in destinations:
                                 for port in (60000, 61000):
                                     self.assertIn(f"{destination}{suffix}:{port}",
@@ -143,7 +148,7 @@ class FleetNetworkTests(unittest.TestCase):
                         for port in (59999, 61001):
                             self.assertIn(f"{host}{suffix}:{port}", by_source[client, "udp"]["deny"])
                     for source in [*(host + suffix for host in REQUIRED), TAG]:
-                        for proto, ports in (("tcp", (22, 8443)), ("udp", (60000, 61000))):
+                        for proto, ports in (("tcp", (22, 8443, 8445)), ("udp", (60000, 61000, 8445))):
                             for port in ports:
                                 self.assertIn(f"{client}:{port}", by_source[source, proto]["deny"])
 

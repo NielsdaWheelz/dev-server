@@ -33,9 +33,19 @@
       "ip": ["tcp:8443"]
     },
     {
+      "src": ["macbook", "desktop"],
+      "dst": ["devbox"],
+      "ip": ["tcp:8445"]
+    },
+    {
       "src": ["air"],
       "dst": ["macbook", "arch", "desktop", "devbox"],
       "ip": ["tcp:22", "udp:60000-61000"]
+    },
+    {
+      "src": ["air"],
+      "dst": ["devbox"],
+      "ip": ["tcp:8445"]
     }
   ],
   "testAccept": {
@@ -51,6 +61,11 @@
       "desktop": ["macbook", "arch", "desktop", "devbox"],
       "devbox": ["macbook", "arch", "desktop", "devbox"],
       "phone": ["macbook", "arch", "desktop", "devbox"]
+    },
+    "tcp:8445": {
+      "macbook": ["devbox"],
+      "desktop": ["devbox"],
+      "air": ["devbox"]
     },
     "udp:60000-61000": {
       "macbook": ["desktop", "devbox"],
