@@ -44,7 +44,11 @@ case $cmd in
     exit ;;
   /usr/sbin/sshd)
     [[ $* == "-T -C user=nnandal,host=100.64.0.1,addr=100.64.0.1" ]] || exit 99
-    cat "$HOME/etc/ssh/sshd_config.d/00-fleet.conf"
+    if [[ $CASE == mixed ]]; then
+      sed 's/^passwordauthentication/PasswordAuthentication/; s/^kbdinteractiveauthentication/KbdInteractiveAuthentication/' "$HOME/etc/ssh/sshd_config.d/00-fleet.conf"
+    else
+      cat "$HOME/etc/ssh/sshd_config.d/00-fleet.conf"
+    fi
     echo "$EXTRA"
     exit ;;
   install) [[ $INSTALL == ok ]] || exit 1; shift 4 ;;
@@ -99,7 +103,7 @@ echo "    state = active"
         (self.home / "rules").write_text(rules)
         settings = dict(os.environ, HOME=str(self.home),
                         PATH=f"{self.home}:{os.environ['PATH']}", RELEASE="ok", VALID="yes",
-                        REMOTE="off", REFERENCES="", EXTRA="", WORKER="running", STUCK="", INSTALL="ok")
+                        REMOTE="off", REFERENCES="", EXTRA="", WORKER="running", STUCK="", INSTALL="ok", CASE="lower")
         result = subprocess.run([ROOT / "macos/bootstrap-macos", *args], env=settings | env,
                                 capture_output=True, text=True)
         self.assertEqual(result.returncode, status, result.stderr)
@@ -173,7 +177,7 @@ echo "    state = active"
 
     def test_air_teardown_and_key_only_without_worker(self):
         self.worker.unlink()
-        self.bootstrap("air", rules='anchor "dev-server" all')
+        self.bootstrap("air", rules='anchor "dev-server" all', CASE="mixed")
         self.assertTrue(self.fleet.exists())
         self.assertFalse(self.legacy.exists())
         self.assertIn("kbdinteractiveauthentication no", self.fleet.read_text())

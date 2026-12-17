@@ -34,7 +34,7 @@ allowusers nnandal
 EOF
 sudo install -o root -g wheel -m 0644 "$candidate" "$conf/00-fleet.conf"
 sudo rm -f "$conf/00-dev-server.conf"
-effective=$(sudo /usr/sbin/sshd -T -C user=nnandal,host=100.64.0.1,addr=100.64.0.1)
+effective=$(sudo /usr/sbin/sshd -T -C user=nnandal,host=100.64.0.1,addr=100.64.0.1 | tr '[:upper:]' '[:lower:]')
 while read -r key value; do
   [[ $(grep "^$key " <<<"$effective") == "$key $value" ]] || {
     echo "unexpected effective sshd setting for $key" >&2
