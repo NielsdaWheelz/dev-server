@@ -1,7 +1,0 @@
-lib32-nvidia-utils
-libsecret
-nvidia-open
-nvidia-utils
-solaar
-steam
-vulkan-tools

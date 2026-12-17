@@ -1,0 +1,657 @@
+---
+- name: Maintain the production host
+  hosts: devbox
+  vars:
+    pgvector_version: 0.8.6-1.pgdg24.04+1
+    postgres_settings: >-
+      psql -XAtd postgres -c "SELECT current_setting('TimeZone') || '|' || current_setting('listen_addresses')"
+    runner: actions.runner.NielsdaWheelz-nexus-web.nexus-dev-server-2.service
+  module_defaults:
+    ansible.builtin.copy: {owner: root, group: root, mode: "0644"}
+    ansible.builtin.apt: {install_recommends: false}
+  environment:
+    NEEDRESTART_MODE: l
+
+  pre_tasks:
+    - name: Require the production target
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.distribution == 'Ubuntu'
+          - ansible_facts.distribution_release == 'noble'
+          - ansible_facts.architecture == 'x86_64'
+          - ansible_facts.hostname == 'dev-server'
+
+    - name: Verify protected Nexus inputs and loaded Docker dependencies before apt
+      ansible.builtin.command:
+        cmd: python3 -
+        stdin: |
+          from pathlib import Path
+          import os, subprocess
+
+          guard = Path("/usr/local/sbin/nexus-codex-state-boot-guard")
+          unit = "nexus-codex-state-boot-guard.service"
+          system = Path("/etc/systemd/system")
+          for path in (guard, system / unit, system / "docker.service.d/20-nexus-codex-state-guard.conf",
+                       system / "system-nexus.slice"):
+              s = path.stat()
+              if not path.is_file() or not s.st_size or s.st_uid or s.st_gid or s.st_mode & 0o022:
+                  raise SystemExit(f"unprotected Nexus input {path}")
+          if not os.access(guard, os.X_OK):
+              raise SystemExit(f"cannot execute {guard}")
+          for prop in ("Requires", "After"):
+              deps = subprocess.check_output(["systemctl", "show", "docker.service", "-p", prop, "--value"], text=True)
+              if unit not in deps.split():
+                  raise SystemExit(f"missing Docker dependency {prop}={unit}")
+      changed_when: false
+
+    - name: Protect the Nexus credential underlay
+      ansible.builtin.command: /usr/local/sbin/nexus-codex-state-boot-guard
+      changed_when: false
+
+    - name: Verify the existing development account
+      ansible.builtin.shell: |
+        set -eu
+        test "$(id -u niels)" = 1000
+        test "$(id -gn niels)" = niels
+        test "$(id -g niels)" != 0
+        test "$(getent passwd niels | cut -d: -f6)" = /home/niels
+      changed_when: false
+
+  tasks:
+    - name: Create the apt key directory
+      ansible.builtin.file:
+        path: /etc/apt/keyrings
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Install repository signing keys
+      ansible.builtin.get_url:
+        url: "{{ item.url }}"
+        dest: "{{ item.dest }}"
+        checksum: "{{ item.checksum | default(omit) }}"
+        owner: root
+        group: root
+        mode: "0644"
+      loop:
+        - url: https://download.docker.com/linux/ubuntu/gpg
+          dest: /etc/apt/keyrings/docker.asc
+        - url: https://cli.github.com/packages/githubcli-archive-keyring.gpg
+          dest: /etc/apt/keyrings/githubcli-archive-keyring.gpg
+        - url: https://pkgs.tailscale.com/stable/ubuntu/noble.noarmor.gpg
+          dest: /usr/share/keyrings/tailscale-archive-keyring.gpg
+        - url: https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key
+          dest: /etc/apt/keyrings/nodesource.asc
+        - url: https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          dest: /etc/apt/keyrings/postgresql.asc
+          checksum: sha256:0144068502a1eddd2a0280ede10ef607d1ec592ce819940991203941564e8e76
+      register: keys
+
+    - name: Bind each repository to its signing key
+      ansible.builtin.copy:
+        dest: "/etc/apt/sources.list.d/{{ item.name }}.list"
+        content: "{{ item.sources }}"
+      loop:
+        - name: docker
+          sources: |
+            deb [arch=amd64 signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable
+        - name: github-cli
+          sources: |
+            deb [arch=amd64 signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main
+        - name: tailscale
+          sources: |
+            deb [signed-by=/usr/share/keyrings/tailscale-archive-keyring.gpg] https://pkgs.tailscale.com/stable/ubuntu noble main
+        - name: nodesource
+          sources: |
+            deb [signed-by=/etc/apt/keyrings/nodesource.asc] https://deb.nodesource.com/node_24.x nodistro main
+        - name: postgresql
+          sources: |
+            deb [arch=amd64 signed-by=/etc/apt/keyrings/postgresql.asc] https://apt.postgresql.org/pub/repos/apt noble-pgdg main
+            deb [arch=amd64 signed-by=/etc/apt/keyrings/postgresql.asc] https://apt-archive.postgresql.org/pub/repos/apt noble-pgdg-archive main
+      register: sources
+
+    - name: Admit only the qualified pgvector build from the archive
+      ansible.builtin.copy:
+        dest: /etc/apt/preferences.d/jarvis-pgvector
+        content: |
+          Package: postgresql-16-pgvector
+          Pin: version {{ pgvector_version }}
+          Pin-Priority: 1001
+
+          Package: *
+          Pin: origin apt-archive.postgresql.org
+          Pin-Priority: -1
+
+    - name: Install system, backup and application dependencies
+      ansible.builtin.apt:
+        state: present
+        update_cache: "{{ keys.changed or sources.changed }}"
+        name: [
+          age, cryptsetup, rsync, ca-certificates, gnupg, curl, tailscale, ufw, unattended-upgrades,
+          postgresql-16, postgresql-client-16, file, poppler-utils, pandoc,
+          docker-ce, docker-ce-cli, docker-buildx-plugin, docker-compose-plugin,
+          git, gh, jq, nodejs, python3, python3-venv, python3-apt, unzip, dbus-user-session,
+          locales, zsh, ripgrep, bubblewrap, apparmor-profiles, apparmor-utils, earlyoom
+        ]
+
+    - name: Install the qualified pgvector extension
+      ansible.builtin.apt:
+        name: "postgresql-16-pgvector={{ pgvector_version }}"
+        state: present
+        allow_change_held_packages: true
+        allow_downgrade: true
+
+    - name: Hold pgvector
+      ansible.builtin.dpkg_selections:
+        name: postgresql-16-pgvector
+        selection: hold
+
+    - name: Verify the installed version and hold together
+      ansible.builtin.command:
+        argv: [dpkg-query, -W, '-f=${db:Status-Abbrev}|${Version}', postgresql-16-pgvector]
+        expand_argument_vars: false
+      register: pgvector
+      changed_when: false
+      failed_when: pgvector.rc != 0 or pgvector.stdout != 'hi |' ~ pgvector_version
+
+    - name: Read host timezone
+      ansible.builtin.command: timedatectl show -p Timezone --value
+      register: timezone
+      changed_when: false
+
+    - name: Set host timezone
+      ansible.builtin.command: timedatectl set-timezone UTC
+      when: timezone.stdout != 'UTC'
+
+    - name: Select the generated locale
+      ansible.builtin.lineinfile:
+        path: /etc/locale.gen
+        regexp: '^\s*#?\s*en_US\.UTF-8\s+UTF-8\s*$'
+        line: en_US.UTF-8 UTF-8
+      notify: Generate locale
+
+    - name: Set the system locale
+      ansible.builtin.copy:
+        dest: /etc/default/locale
+        content: "LANG=en_US.UTF-8\n"
+
+    - name: Enable unattended updates
+      ansible.builtin.copy:
+        dest: /etc/apt/apt.conf.d/20auto-upgrades
+        content: |
+          APT::Periodic::Update-Package-Lists "1";
+          APT::Periodic::Unattended-Upgrade "1";
+
+    - name: Keep the tailnet and apt timers running
+      ansible.builtin.systemd_service:
+        name: "{{ item }}"
+        enabled: true
+        state: started
+      loop: [tailscaled.service, apt-daily.timer, apt-daily-upgrade.timer]
+
+    - name: Enable pre-login user services
+      ansible.builtin.command:
+        cmd: loginctl enable-linger niels
+        creates: /var/lib/systemd/linger/niels
+
+    - name: Start the development user manager
+      ansible.builtin.systemd_service:
+        name: user@1000.service
+        state: started
+
+    - name: Verify phase 4b retired the v1 units in their original managers
+      become_user: "{{ item.user }}"
+      environment: {XDG_RUNTIME_DIR: /run/user/1000}
+      ansible.builtin.command: >-
+        systemctl --{{ item.scope }} show -p LoadState -p ActiveState -p UnitFileState {{ item.unit }}
+      loop:
+        - {user: niels, scope: user, unit: skidbladnir.service}
+        - {user: niels, scope: user, unit: skidbladnir-terminals.service}
+        - {user: niels, scope: user, unit: jarvis-memory-collector.service}
+        - {user: root, scope: system, unit: jarvis-nexus-memory.socket}
+        - {user: root, scope: system, unit: jarvis-nexus-memory.service}
+      register: retired
+      changed_when: false
+      failed_when: >-
+        retired.rc not in [0, 4] or
+        'LoadState=not-found' not in retired.stdout_lines or
+        'ActiveState=inactive' not in retired.stdout_lines or
+        retired.stdout_lines | difference(['LoadState=not-found', 'ActiveState=inactive',
+                                           'UnitFileState=', 'UnitFileState=disabled']) | length > 0
+
+    - name: Put the deployment principal in sudo
+      ansible.builtin.user:
+        name: dev-server-deploy
+        shell: /bin/bash
+        groups: sudo
+        append: false
+
+    - name: Restrict the deployment home
+      ansible.builtin.file:
+        path: /home/dev-server-deploy
+        state: directory
+        owner: dev-server-deploy
+        group: dev-server-deploy
+        mode: "0700"
+
+    - name: Allow noninteractive deployment
+      ansible.builtin.copy:
+        dest: /etc/sudoers.d/90-dev-server-deploy
+        mode: "0440"
+        validate: visudo -cf %s
+        content: "dev-server-deploy ALL=(ALL:ALL) NOPASSWD:ALL\n"
+
+    - name: Remove the old operator grant
+      ansible.builtin.file:
+        path: /etc/sudoers.d/90-devbox-niels
+        state: absent
+
+    - name: Remove cloud-init grants for niels
+      ansible.builtin.lineinfile:
+        path: /etc/sudoers.d/90-cloud-init-users
+        regexp: '^\s*niels\s+'
+        state: absent
+        validate: visudo -cf %s
+
+    - name: Read operator groups
+      ansible.builtin.command: id -nG niels
+      register: memberships
+      changed_when: false
+
+    - name: Remove operator elevation and production Docker access
+      ansible.builtin.user:
+        name: niels
+        groups: "{{ memberships.stdout.split() | difference(['niels', 'sudo', 'docker']) | join(',') }}"
+        append: false
+      when: "'sudo' in memberships.stdout.split() or 'docker' in memberships.stdout.split()"
+
+    - name: Validate sudoers
+      ansible.builtin.command: visudo -c
+      changed_when: false
+
+    - name: Verify effective sudo denial
+      ansible.builtin.command: sudo -n -l -U niels
+      environment: {LC_ALL: C}
+      register: sudo_policy
+      changed_when: false
+      failed_when: >-
+        sudo_policy.rc not in [0, 1] or
+        (sudo_policy.stdout ~ sudo_policy.stderr) != 'User niels is not allowed to run sudo on dev-server.'
+
+    - name: Install key-only operator and deployment SSH policy
+      ansible.builtin.copy:
+        dest: /etc/ssh/sshd_config.d/99-devbox.conf
+        validate: /usr/sbin/sshd -t -f %s
+        content: |
+          PasswordAuthentication no
+          KbdInteractiveAuthentication no
+          PubkeyAuthentication yes
+          PermitRootLogin no
+          X11Forwarding no
+          AllowUsers niels dev-server-deploy
+      notify: Reload sshd
+
+    - name: Keep SSH available
+      ansible.builtin.systemd_service:
+        name: ssh.service
+        enabled: true
+        state: started
+
+    - name: Verify the existing UFW ingress policy
+      ansible.builtin.command:
+        cmd: python3 -
+        stdin: |
+          import shlex, subprocess
+
+          def public(rule):
+              if rule[0] not in ("allow", "limit") or rule[1:2] == ["out"]:
+                  return False
+              target = rule[2:] if rule[1:2] == ["in"] else rule[1:]
+              return target[:2] != ["on", "tailscale0"]
+
+          status = subprocess.check_output(["ufw", "status", "verbose"], text=True)
+          added = subprocess.check_output(["ufw", "show", "added"], text=True)
+          declared = [shlex.split(line)[1:] for line in added.splitlines() if line.startswith("ufw ")]
+          tailnet = ["allow", "in", "on", "tailscale0"]
+          defaults = "Default: deny (incoming), allow (outgoing)"
+          if ("Status: active" not in status.splitlines() or defaults not in status or
+                  tailnet not in declared or any(map(public, declared))):
+              raise SystemExit("unexpected UFW ingress policy")
+      environment: {LC_ALL: C}
+      changed_when: false
+
+    - name: Prepare operator paths
+      ansible.builtin.file:
+        path: "/home/niels/{{ item.name }}"
+        state: directory
+        owner: niels
+        group: niels
+        mode: "{{ item.mode }}"
+      loop:
+        - {name: .ssh, mode: "0700"}
+        - {name: bin, mode: "0755"}
+
+    - name: Verify the GitHub deploy key pair when provisioned
+      become_user: niels
+      ansible.builtin.shell: |
+        set -euo pipefail
+        key=/home/niels/.ssh/id_ed25519_github
+        if [[ -e $key || -e $key.pub ]]; then
+          [[ -f $key && -f $key.pub ]]
+          derived=$(ssh-keygen -y -P '' -f "$key" | awk '{print $1, $2}')
+          [[ $derived == "$(awk 'NR==1 {print $1, $2}' "$key.pub")" ]]
+        fi
+      args: {executable: /bin/bash}
+      changed_when: false
+
+    - name: Select the GitHub identity for release installs
+      ansible.builtin.copy:
+        dest: /home/niels/.ssh/config
+        owner: niels
+        group: niels
+        mode: "0600"
+        validate: /usr/bin/ssh -G -F %s github.com
+        content: |
+          Host github.com
+            HostName github.com
+            User git
+            IdentityFile ~/.ssh/id_ed25519_github
+            IdentitiesOnly yes
+            AddKeysToAgent no
+            StrictHostKeyChecking accept-new
+
+    - name: Install the subscriber launcher
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../bin/agy"
+        dest: /home/niels/bin/agy
+        owner: niels
+        group: niels
+        mode: "0755"
+
+    - name: Create the service and certificate reader groups
+      ansible.builtin.group:
+        name: "{{ item }}"
+        system: true
+      loop: [jarvis, tailscale-certs]
+
+    - name: Lock the Jarvis service account
+      ansible.builtin.user:
+        name: jarvis
+        group: jarvis
+        system: true
+        home: /var/lib/jarvis
+        create_home: false
+        password_lock: true
+        shell: /usr/sbin/nologin
+
+    - name: Prepare root-owned release and helper directories
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      loop: [/opt/jarvis, /opt/jarvis/releases, /usr/local/libexec]
+
+    - name: Restrict Jarvis state
+      ansible.builtin.file:
+        path: /var/lib/jarvis
+        state: directory
+        owner: jarvis
+        group: jarvis
+        mode: "0700"
+
+    - name: Keep credentials out of etckeeper
+      ansible.builtin.lineinfile:
+        path: /etc/.gitignore
+        line: "{{ item }}"
+        create: true
+        owner: root
+        group: root
+        mode: "0644"
+      loop: [/jarvis/, /tailscale-certs/]
+
+    - name: Install the certificate directory policy
+      ansible.builtin.copy:
+        src: tailscale-certs.conf
+        dest: /etc/tmpfiles.d/tailscale-certs.conf
+
+    - name: Create the private certificate directory
+      ansible.builtin.command: systemd-tmpfiles --create /etc/tmpfiles.d/tailscale-certs.conf
+      changed_when: false
+
+    - name: Install the root certificate publisher
+      ansible.builtin.copy:
+        src: tailscale-cert-sync
+        dest: /usr/local/libexec/tailscale-cert-sync
+        mode: "0755"
+
+    - name: Install the certificate service and daily timer
+      ansible.builtin.copy:
+        src: "{{ item }}"
+        dest: "/etc/systemd/system/{{ item }}"
+      loop: [tailscale-cert-sync.service, tailscale-cert-sync.timer]
+      notify: Reload systemd
+
+    - name: Bind PostgreSQL to loopback and use UTC
+      ansible.builtin.lineinfile:
+        path: /etc/postgresql/16/main/postgresql.conf
+        regexp: '^\s*#?\s*{{ item.key }}\s*='
+        line: "{{ item.key }} = '{{ item.value }}'"
+      loop:
+        - {key: listen_addresses, value: localhost}
+        - {key: timezone, value: UTC}
+
+    - name: Prepare private Nexus directories
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0750"
+      loop:
+        - /etc/nexus
+        - /etc/nexus/config
+        - /var/lib/nexus
+        - /var/lib/nexus/releases
+        - /var/backups/nexus
+        - /srv/nexus
+
+    - name: Isolate parser scratch space
+      ansible.builtin.file:
+        path: /var/lib/nexus/parser-tmp
+        state: directory
+        owner: "10001"
+        group: "10001"
+        mode: "0700"
+
+    - name: Prepare Docker, journal and slice configuration directories
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      loop:
+        - /etc/docker
+        - /etc/systemd/journald.conf.d
+        - /etc/systemd/system/docker.socket.d
+        - /etc/systemd/system/user-1000.slice.d
+
+    - name: Use the systemd cgroup driver and restrict production Docker
+      ansible.builtin.copy:
+        dest: /etc/docker/daemon.json
+        content: |
+          {
+            "group": "root",
+            "exec-opts": ["native.cgroupdriver=systemd"]
+          }
+
+    - name: Restrict Docker socket activation
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/docker.socket.d/50-dev-server-authority.conf
+        content: |
+          [Socket]
+          SocketUser=root
+          SocketGroup=root
+          SocketMode=0600
+      notify: Reload systemd
+
+    - name: Bound persistent journal storage
+      ansible.builtin.copy:
+        dest: /etc/systemd/journald.conf.d/50-dev-server-storage.conf
+        content: |
+          [Journal]
+          Storage=persistent
+          SystemMaxUse=256M
+      notify: Restart journald
+
+    - name: Limit aggregate development memory
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/user-1000.slice.d/50-dev-server-memory.conf
+        content: |
+          [Slice]
+          MemoryHigh=2G
+          MemoryMax=3G
+      notify: Reload systemd
+
+    - name: Look for the Nexus hardware runner
+      ansible.builtin.stat:
+        path: "/etc/systemd/system/{{ runner }}"
+      register: runner_unit
+
+    - name: Include the installed runner in the development slice
+      when: runner_unit.stat.exists
+      block:
+        - name: Create runner drop-in directory
+          ansible.builtin.file:
+            path: "/etc/systemd/system/{{ runner }}.d"
+            state: directory
+            owner: root
+            group: root
+            mode: "0755"
+
+        - name: Assign the runner slice
+          ansible.builtin.copy:
+            dest: "/etc/systemd/system/{{ runner }}.d/50-dev-server-resources.conf"
+            content: |
+              [Service]
+              Slice=user-1000.slice
+          notify: Reload systemd
+
+    - name: Configure host AI prerequisites
+      ansible.builtin.import_tasks: ai-runtime.yml
+
+    - ansible.builtin.meta: flush_handlers
+
+    - name: Keep the database, certificate timer and guarded Docker engine available
+      ansible.builtin.systemd_service:
+        name: "{{ item }}"
+        enabled: true
+        state: started
+      loop:
+        - postgresql.service
+        - postgresql@16-main.service
+        - tailscale-cert-sync.timer
+        - nexus-codex-state-boot-guard.service
+        - system-nexus.slice
+        - docker.socket
+        - docker.service
+
+    - name: Bootstrap a missing tailnet certificate
+      ansible.builtin.command:
+        cmd: systemctl start tailscale-cert-sync.service
+        creates: /etc/tailscale-certs/dev-server.tail6340bd.ts.net.pem
+
+    - name: Read live PostgreSQL settings even after an interrupted apply
+      ansible.builtin.command: "{{ postgres_settings }}"
+      become_user: postgres
+      register: postgres_live
+      changed_when: false
+
+    - name: Reload PostgreSQL on timezone drift or restart for a changed listener
+      ansible.builtin.systemd_service:
+        name: postgresql@16-main.service
+        state: "{{ 'reloaded' if postgres_live.stdout.split('|', 1)[1] == 'localhost' else 'restarted' }}"
+      when: postgres_live.stdout != 'UTC|localhost'
+
+    - name: Restrict the live Docker socket without disrupting containers
+      ansible.builtin.file:
+        path: /var/run/docker.sock
+        owner: root
+        group: root
+        mode: "0600"
+
+  post_tasks:
+    - name: Verify SSH, timezone, backup tooling and certificate renewal
+      ansible.builtin.shell: |
+        set -eu
+        /usr/sbin/sshd -t
+        test "$(timedatectl show -p Timezone --value)" = UTC
+        age --version
+        systemctl is-active --quiet tailscale-cert-sync.timer
+      environment: {LC_ALL: C}
+      changed_when: false
+
+    - name: Verify the live PostgreSQL boundary
+      when: postgres_live.stdout != 'UTC|localhost'
+      ansible.builtin.command: "{{ postgres_settings }}"
+      become_user: postgres
+      register: postgres
+      changed_when: false
+      failed_when: postgres.rc != 0 or postgres.stdout != 'UTC|localhost'
+
+    - name: Verify the Jarvis account and state boundary
+      ansible.builtin.shell: |
+        set -eu
+        test "$(id -u jarvis)" != 0
+        test "$(id -g jarvis)" != 0
+        test "$(id -gn jarvis)" = jarvis
+        test "$(passwd -S jarvis | cut -d' ' -f2)" = L
+        test "$(getent passwd jarvis | cut -d: -f6-7)" = /var/lib/jarvis:/usr/sbin/nologin
+        test "$(stat -c %U:%G:%a /opt/jarvis)" = root:root:755
+        test "$(stat -c %U:%G:%a /opt/jarvis/releases)" = root:root:755
+        test "$(stat -c %U:%G:%a /var/lib/jarvis)" = jarvis:jarvis:700
+      changed_when: false
+
+    - name: Verify Docker isolation, kernel memory limits and any active runner
+      ansible.builtin.shell: |
+        set -euo pipefail
+        socket=/var/run/docker.sock
+        [[ $(stat -c %U:%G:%a "$socket") == root:root:600 ]]
+        docker --host "unix://$socket" info --format '{% raw %}{{json .}}{% endraw %}' |
+          jq -e '.CgroupVersion == "2" and .CgroupDriver == "systemd" and
+                 all(.SecurityOptions[]; contains("rootless") | not)'
+        runuser -u niels -- test ! -w "$socket"
+        slice=/user.slice/user-1000.slice
+        [[ $(cat "/sys/fs/cgroup$slice/memory.high") == 2147483648 ]]
+        [[ $(cat "/sys/fs/cgroup$slice/memory.max") == 3221225472 ]]
+        if systemctl is-active --quiet {{ runner }}; then
+          [[ $(systemctl show {{ runner }} -p ControlGroup --value) == "$slice/"* ]]
+        fi
+      args: {executable: /bin/bash}
+      changed_when: false
+
+  handlers:
+    - name: Generate locale
+      ansible.builtin.command: locale-gen
+
+    - name: Reload systemd
+      ansible.builtin.systemd_service:
+        daemon_reload: true
+
+    - name: Validate the complete SSH configuration before reload
+      listen: Reload sshd
+      ansible.builtin.command: /usr/sbin/sshd -t
+      changed_when: false
+
+    - name: Reload sshd
+      ansible.builtin.systemd_service:
+        name: ssh.service
+        state: reloaded
+
+    - name: Restart journald
+      ansible.builtin.systemd_service:
+        name: systemd-journald.service
+        state: restarted

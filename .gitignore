@@ -1,17 +1,6 @@
-.DS_Store
-
-# Generated cloud-init user data. Contains injected secrets.
-cloud-init-devbox.yaml
-
-# Local private keys and other machine-specific secrets.
 secrets/
+cloud-init*.yaml
+__pycache__/
+*.pyc
+.DS_Store
 .env
-
-# Local editor/tool state.
-.cursor/
-.idea/
-.vscode/
-
-# Ansible local retry/cache files.
-*.retry
-.ansible/

@@ -1,0 +1,49 @@
+#!/bin/bash
+set -euo pipefail
+unset AGY_ADC_AUTH GEMINI_API_KEY GOOGLE_API_KEY GOOGLE_APPLICATION_CREDENTIALS \
+  GOOGLE_GENAI_USE_VERTEXAI GOOGLE_GENAI_USE_ENTERPRISE GOOGLE_GEMINI_BASE_URL
+
+native="$HOME/.local/bin/agy"
+[[ -f "$native" && -x "$native" ]] || { echo "missing executable $native" >&2; exit 78; }
+
+for arg in "$@"; do
+  if [[ $arg =~ ^--?(settings|cli_dir_name|cli-dir-name|gemini-dir|gemini_dir|app-data-dir|app_data_dir)(=|$) ]]; then
+    echo "agy refuses config overrides" >&2
+    exit 78
+  fi
+done
+
+python3 -I - "$HOME/.gemini" <<'PY' || exit 78
+import json
+import sys
+from pathlib import Path
+
+def invalid_number(value):
+    raise ValueError(value)
+
+for name in ("antigravity-cli/settings.json", "config/config.json"):
+    path = Path(sys.argv[1]) / name
+    if path.is_symlink():
+        sys.exit(f"refusing symlink at {path}")
+    try:
+        data = json.loads(path.read_bytes(), parse_constant=invalid_number)
+    except FileNotFoundError:
+        continue
+    except (OSError, ValueError):
+        sys.exit(f"cannot read valid json from {path}")
+
+    if (not isinstance(data, dict) or data.get("useG1Credits", False) is not False
+            or data.get("modelProvider") not in (None, "") or data.get("gcp") not in (None, {})):
+        sys.exit(f"invalid subscription settings in {path}")
+    for key in ("userSettings", "user_settings"):
+        section = data.get(key, {})
+        if not isinstance(section, dict) or any(section.get(k, False) is not False
+                                               for k in ("useAiCredits", "use_ai_credits")):
+            sys.exit(f"invalid credit settings in {path}")
+PY
+
+case "${1-}" in
+  help|--help|-h|--version|version|mcp|models|usage|agents|agent|plugin|plugins|update|install|changelog|remote-control|mic-serve|acp) ;;
+  *) set -- --settings '{"useG1Credits":false,"modelProvider":""}' "$@" ;;
+esac
+exec "$native" "$@"

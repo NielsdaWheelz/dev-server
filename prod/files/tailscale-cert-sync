@@ -1,0 +1,55 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+
+host=dev-server.tail6340bd.ts.net
+dir=${1:-/etc/tailscale-certs}
+tmp=$(mktemp -d "$dir/.sync.XXXXXX")
+trap 'rm -rf -- "$tmp"' EXIT
+
+tailscale cert --cert-file "$tmp/cert.crt" --key-file "$tmp/key.key" "$host"
+cat "$tmp/key.key" "$tmp/cert.crt" > "$tmp/combined.pem"
+
+python3 - "$tmp/combined.pem" "$tmp/key.key" "$tmp/cert.crt" "$host" <<'PY'
+from pathlib import Path
+import ssl
+import subprocess
+import sys
+combined, key, chain, host = sys.argv[1:]
+ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER).load_cert_chain(combined)
+
+# The TLS loader skips text outside recognized PEM blocks, including broken headers.
+footer = "-----END CERTIFICATE-----"
+*certs, tail = Path(chain).read_bytes().decode("ascii").split(footer)
+if (
+    b"CERTIFICATE" in Path(key).read_bytes()
+    or tail.strip("\n")
+    or len(certs) < 2
+    or not all(cert.lstrip("\n").startswith("-----BEGIN CERTIFICATE-----\n") for cert in certs)
+):
+    raise SystemExit("malformed certificate chain")
+
+for index, cert in enumerate(certs):
+    subprocess.run(["openssl", "x509", "-noout", "-checkend", "604800" if index == 0 else "0"],
+                   input=cert + footer + "\n", text=True, check=True)
+
+decoded = ssl._ssl._test_decode_cert(chain)
+if decoded.get("version") != 3:
+    raise SystemExit("expected an X.509 v3 leaf")
+names = decoded.get("subjectAltName", ())
+if not any(kind == "DNS" and name.lower() == host for kind, name in names):
+    raise SystemExit(f"no matching dNSName for {host}")
+
+# Check every adjacent signature, including when the root is omitted.
+# Explicit trust in just the next issuer works on LibreSSL without -partial_chain.
+trusted = Path(chain).with_name("issuer.pem")
+for child, issuer in zip(certs, certs[1:]):
+    subprocess.run(["openssl", "x509", "-addtrust", "anyExtendedKeyUsage", "-trustout", "-out", trusted],
+                   input=issuer + footer + "\n", text=True, check=True)
+    subprocess.run(["openssl", "verify", "-check_ss_sig", "-trusted", trusted],
+                   input=child + footer + "\n", text=True, check=True, stdout=subprocess.DEVNULL)
+PY
+
+chown root:tailscale-certs "$tmp/combined.pem"
+chmod 0640 "$tmp/combined.pem"
+mv -f "$tmp/combined.pem" "$dir/$host.pem"

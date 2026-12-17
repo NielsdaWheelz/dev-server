@@ -1,0 +1,126 @@
+#!/bin/bash
+set -euo pipefail
+
+if [[ $# != 1 || ( $1 != macbook && $1 != air ) ]]; then
+  echo "usage: bootstrap-macos macbook|air" >&2
+  exit 64
+fi
+
+system_service_loaded() {
+  local result
+  if result=$(sudo launchctl print "system/$1" 2>&1); then
+    return 0
+  fi
+  result=${result#$'Bad request.\n'}
+  if [[ $result == "Could not find service \"$1\" in domain for system" ]]; then
+    return 1
+  fi
+  echo "cannot inspect system/$1: $result" >&2
+  exit 1
+}
+
+conf=/etc/ssh/sshd_config.d
+if [[ $1 == air ]]; then
+  if system_service_loaded com.openssh.sshd ||
+     ! disabled=$(sudo launchctl print-disabled system) ||
+     ! grep -Eq '^[[:space:]]*"com\.openssh\.sshd" => disabled[[:space:]]*$' <<<"$disabled"; then
+    echo "turn off remote login in system settings > general > sharing" >&2
+    exit 1
+  fi
+  sudo rm -f "$conf/00-dev-server.conf" "$conf/00-fleet.conf"
+else
+  candidate=$(mktemp "$HOME/.fleet-sshd.XXXXXX")
+  trap 'rm -f "$candidate"' EXIT
+  cat >"$candidate" <<'EOF'
+passwordauthentication no
+kbdinteractiveauthentication no
+pubkeyauthentication yes
+permitrootlogin no
+x11forwarding no
+gatewayports no
+allowtcpforwarding yes
+allowusers nnandal
+EOF
+  sudo install -o root -g wheel -m 0644 "$candidate" "$conf/00-fleet.conf"
+  sudo rm -f "$conf/00-dev-server.conf"
+  effective=$(sudo /usr/sbin/sshd -T -C user=nnandal,host=100.64.0.1,addr=100.64.0.1)
+  while read -r key value; do
+    [[ $(grep "^$key " <<<"$effective") == "$key $value" ]] || {
+      echo "unexpected effective sshd setting for $key" >&2
+      exit 1
+    }
+  done <"$candidate"
+  rm -f "$candidate"
+  trap - EXIT
+fi
+
+firewall=com.nielseriknandal.dev-server.firewall
+if system_service_loaded "$firewall"; then
+  sudo launchctl bootout "system/$firewall"
+fi
+
+token=/var/run/dev-server-firewall.token
+tok=
+if sudo test -f "$token"; then
+  tok=$(sudo awk 'NR != 1 || !/^[0-9]+$/ {exit 1} {print} END {if (!NR) exit 1}' "$token") || {
+    echo "invalid pf token" >&2
+    exit 1
+  }
+  sudo pfctl -X "$tok"
+  sudo rm "$token"
+else
+  sudo test ! -e "$token"
+fi
+refs=$(sudo pfctl -s References)
+if grep -Eq '(^|[^[:alnum:]_.-])pfctl([^[:alnum:]_.-]|$)' <<<"$refs" ||
+   { [[ -n $tok ]] && grep -Eq "(^|[^0-9])$tok([^0-9]|$)" <<<"$refs"; }; then
+  echo "legacy pf reference remains" >&2
+  exit 1
+fi
+
+sudo pfctl -a dev-server -F all
+pf=/etc/pf.conf
+config=$(sudo cat "$pf")
+rules=$(sudo pfctl -sr)
+anchor='(^|[[:space:]])anchor[[:space:]]+"dev-server(/|")'
+if [[ $config == *"dev-server firewall"* ]]; then
+  candidate=$(sudo mktemp "$pf.XXXXXX")
+  trap 'sudo rm -f "$candidate"' EXIT
+  sudo awk '
+    /^# >>> dev-server firewall >>>$/ { if (seen++) exit 1; inside=1; next }
+    /^# <<< dev-server firewall <<<$/ { if (!inside) exit 1; inside=0; next }
+    /dev-server firewall/ { exit 1 }
+    !inside
+    END { if (inside || !seen) exit 1 }
+  ' "$pf" | sudo tee "$candidate" >/dev/null
+  sudo pfctl -n -f "$candidate"
+  sudo chmod 0644 "$candidate"
+  sudo mv -f "$candidate" "$pf"
+  trap - EXIT
+fi
+if [[ $config == *"dev-server firewall"* || $rules =~ $anchor ]]; then
+  sudo pfctl -f "$pf"
+fi
+sudo rm -f /etc/pf.anchors/dev-server /usr/local/libexec/dev-server-macos-firewall \
+  /var/run/dev-server-firewall.sha256 "/Library/LaunchDaemons/$firewall.plist"
+
+if system_service_loaded "$firewall"; then
+  echo "legacy firewall service remains loaded" >&2
+  exit 1
+fi
+legacy=$(sudo pfctl -a dev-server -sr)
+rules=$(sudo pfctl -sr)
+if [[ -n $legacy || $rules =~ $anchor ]]; then
+  echo "legacy pf rules or anchor remain" >&2
+  exit 1
+fi
+
+if [[ $1 == macbook ]]; then
+  mkdir -p "$HOME/bin"
+  install -m 0755 "$(dirname "$0")/../bin/agy" "$HOME/bin/agy"
+  worker=dev.niels.skid2.worker
+  [[ -f "$HOME/Library/LaunchAgents/$worker.plist" ]] || { echo "missing $worker.plist" >&2; exit 1; }
+  agent=$(launchctl print "gui/$(id -u)/$worker")
+  state=$(awk '$1 == "state" && $2 == "=" {print $3; exit}' <<<"$agent")
+  [[ $state == running || $state == active ]] || { echo "$worker is not running" >&2; exit 1; }
+fi

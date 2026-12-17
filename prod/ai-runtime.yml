@@ -1,0 +1,120 @@
+---
+- name: Persist Ubuntu namespace restrictions
+  ansible.builtin.copy:
+    src: 60-dev-server-userns.conf
+    dest: /etc/sysctl.d/60-dev-server-userns.conf
+
+- name: Read effective namespace restrictions
+  ansible.builtin.command: >-
+    sysctl -n kernel.apparmor_restrict_unprivileged_userns
+    kernel.apparmor_restrict_unprivileged_unconfined
+  register: restrictions
+  changed_when: false
+
+- name: Apply missing namespace restrictions
+  ansible.builtin.command: sysctl -p /etc/sysctl.d/60-dev-server-userns.conf
+  when: restrictions.stdout_lines != ['1', '1']
+
+- name: Install the packaged bubblewrap profile
+  ansible.builtin.copy:
+    remote_src: true
+    src: /usr/share/apparmor/extra-profiles/bwrap-userns-restrict
+    dest: /etc/apparmor.d/bwrap-userns-restrict
+  register: bwrap_profile
+
+- name: Read loaded AppArmor profile names
+  ansible.builtin.command: cut -d' ' -f1 /sys/kernel/security/apparmor/profiles
+  register: loaded
+  changed_when: false
+
+- name: Load the bubblewrap profile
+  ansible.builtin.command: apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict
+  when: bwrap_profile.changed or 'bwrap' not in loaded.stdout_lines or 'unpriv_bwrap' not in loaded.stdout_lines
+
+- name: Exercise user, network and pid namespaces as niels
+  become_user: niels
+  ansible.builtin.command: >-
+    bwrap --ro-bind / / --dev-bind /dev /dev --proc /proc --tmpfs /tmp
+    --unshare-user --unshare-net --unshare-pid --uid 0 --gid 0 -- /bin/true
+  changed_when: false
+
+- name: Create the user manager override directory
+  ansible.builtin.file:
+    path: /etc/systemd/system/user@1000.service.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Give workers a neutral OOM default
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/user@1000.service.d/50-dev-server-memory.conf
+    content: |
+      [Service]
+      # User managers add 100 to their own adjustment for child services.
+      # A -100 manager gives workers the same zero default as login shells.
+      OOMScoreAdjust=-100
+  notify: Reload systemd
+
+- name: Correct the live manager without restarting its workers
+  environment: {XDG_RUNTIME_DIR: /run/user/1000}
+  ansible.builtin.shell: |
+    set -eu
+    manager() { runuser -u niels -- systemctl --user "$@"; }
+    pid=$(systemctl show user@1000.service -p MainPID --value)
+    score=/proc/$pid/oom_score_adj
+    changed=no
+    if [ "$(cat "$score")" != -100 ]; then
+      echo -100 > "$score"
+      changed=yes
+    fi
+    if [ "$(manager show -p DefaultOOMScoreAdjust --value)" != 0 ]; then
+      manager daemon-reexec
+      test "$(manager show -p DefaultOOMScoreAdjust --value)" = 0
+      changed=yes
+    fi
+    if [ "$changed" = yes ]; then echo changed; fi
+  register: oom_score
+  changed_when: oom_score.stdout == 'changed'
+
+- name: Prefer keeping agents and essential services alive under memory pressure
+  ansible.builtin.copy:
+    dest: /etc/default/earlyoom
+    content: |
+      # Preserve agent sessions and essential host processes; other victims are
+      # ranked by memory use. This is a preference, not immunity from OOM.
+      # tmux renames its server process to "tmux: server".
+      EARLYOOM_ARGS="-r 60 -m 10 -s 20 --avoid '^(systemd|sshd|tailscaled|tmux(: server)?|init|caddy|dockerd|containerd|postgres|codex|claude)$'"
+
+- name: Compare live earlyoom arguments with the installed policy
+  ansible.builtin.command:
+    cmd: python3 -
+    stdin: |
+      from pathlib import Path
+      import shlex, subprocess
+      pid = subprocess.check_output(["systemctl", "show", "earlyoom.service", "-p", "MainPID", "--value"], text=True).strip()
+      if pid != "0":
+          assignment, = shlex.split(Path("/etc/default/earlyoom").read_text(), comments=True)
+          expected = shlex.split(assignment.split("=", 1)[1])
+          actual = Path(f"/proc/{pid}/cmdline").read_bytes().decode().split("\0")[1:-1]
+          if actual != expected:
+              print("drift")
+  register: earlyoom_args
+  changed_when: false
+
+- name: Start earlyoom with the declared policy
+  ansible.builtin.systemd_service:
+    name: earlyoom.service
+    enabled: true
+    state: "{{ 'restarted' if earlyoom_args.stdout == 'drift' else 'started' }}"
+
+- name: Verify Jarvis runtime inputs without changing application policy
+  ansible.builtin.shell: |
+    set -eu
+    test "$(cat /sys/module/apparmor/parameters/enabled)" = Y
+    getent group jarvis-agy-control jarvis-agy-exec
+    test -f /etc/apparmor.d/jarvis-antigravity-localharness
+    runuser -u niels -- test -x /home/niels/.local/bin/uv
+    runuser -u niels -- test -x /home/niels/.local/bin/codex
+    test -f /home/niels/.codex/auth.json
+  changed_when: false

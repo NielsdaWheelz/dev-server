@@ -1,0 +1,51 @@
+#!/bin/bash
+set -euo pipefail
+
+[[ $(uname -s) == Linux && -f /etc/arch-release ]] || {
+  echo "requires arch linux" >&2
+  exit 1
+}
+if [[ $(loginctl show-user "$USER" -p Linger --value) != yes ]]; then
+  loginctl enable-linger "$USER"
+fi
+
+mkdir -p "$HOME/.config" "$HOME/bin"
+python3 - "$HOME/.config/powerdevilrc" <<'PY'
+from pathlib import Path
+import sys
+
+path = Path(sys.argv[1])
+old = path.read_text() if path.exists() else ""
+section = "[AC][SuspendAndShutdown]"
+headers = (section, section + "[$i]")
+setting = "AutoSuspendAction[$i]=0"
+lines = []
+in_ac = False
+for line in old.splitlines():
+    if line.strip().startswith("["):
+        in_ac = line.strip() in headers
+    if in_ac and line.partition("=")[0].strip() in ("AutoSuspendAction", "AutoSuspendAction[$i]"):
+        continue
+    lines.append(line)
+    if line.strip() in headers:
+        lines.append(setting)
+if not any(line.strip() in headers for line in lines):
+    lines.extend([section, setting])
+new = "\n".join(lines) + "\n"
+if new != old:
+    path.write_text(new)
+PY
+
+units="$HOME/.config/systemd/user"
+rm -f "$units/skid-work.slice" "$units/skid-work-auto.slice"
+for dir in "$units"/{skid-shell-.scope,skid-managed-.scope,skid-managed-.service}.d; do
+  [[ -d $dir ]] || continue
+  rm -f "$dir/50-desktop-memory.conf"
+  rmdir --ignore-fail-on-non-empty "$dir"
+done
+systemctl --user daemon-reload
+
+install -m 0755 "$(dirname "$0")/../bin/agy" "$HOME/bin/agy"
+systemctl --user enable --now skid2-worker.service
+[[ "$(systemctl --user is-enabled skid2-worker.service)" == enabled ]] || exit 1
+systemctl --user is-active --quiet skid2-worker.service
