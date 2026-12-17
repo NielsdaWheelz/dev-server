@@ -58,7 +58,7 @@
         - name: Apply host roles
           ansible.builtin.include_role:
             name: "{{ item }}"
-          loop: [base, jarvis_host, workspace_assets, security, shell, github, ai_tools, memory, skidbladnir, rootless_docker, nexus_host]
+          loop: [base, jarvis_host, workspace_assets, security, shell, github, ai_tools, skidbladnir, rootless_docker, nexus_host]
 
         - name: Activate native account daemons
           ansible.builtin.shell: |

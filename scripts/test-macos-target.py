@@ -123,7 +123,6 @@ class MacosTargetTests(unittest.TestCase):
             "lib/dotfiles.sh": ["dotfiles_install"],
             "lib/tmux.sh": ["tmux_verify_pin"],
             "lib/ai-tools.sh": ["ai_install"],
-            "lib/memory.sh": ["memory_install"],
             "lib/skidbladnir.sh": ["skidbladnir_apply"],
             "lib/activation.sh": ["activation_apply"],
         }
@@ -269,7 +268,6 @@ class MacosTargetTests(unittest.TestCase):
         for library, functions in {
             "activation": ("activation_check", "activation_apply"),
             "ai-tools": ("ai_install",),
-            "memory": ("memory_install",),
             "skidbladnir": ("skidbladnir_release_pin", "skidbladnir_apply", "skidbladnir_agy_input",
                             "skidbladnir_stage_agy_input"),
             "tmux": ("tmux_verify_pin",),
@@ -326,8 +324,11 @@ class MacosTargetTests(unittest.TestCase):
         self.assertFalse(self.probes.exists())
         self.assertFalse(self.calls.exists())
 
-    def test_macbook_stages_brewfile_without_private_inputs(self):
+    def test_macbook_stages_brewfile_and_ignores_legacy_memory_bundle(self):
         self.bind()
+        bundle = self.checkout / "secrets/memory/bundle/macbook"
+        bundle.mkdir(parents=True)
+        (bundle / "clients.env").write_text("obsolete")
         (self.bin / "mktemp").unlink()
         self.private_anchor("desktop", "legacy desktop\n")
         receipt = self.root / "staged"

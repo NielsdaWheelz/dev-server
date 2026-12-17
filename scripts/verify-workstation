@@ -27,52 +27,6 @@ if version=$(docker --host unix:///var/run/docker.sock version --format '{{.Serv
 else
   echo 'local docker engine did not answer' >&2; status=1
 fi
-unit=jarvis-memory-collector.service
-if systemctl --user is-enabled --quiet "$unit" && systemctl --user is-active --quiet "$unit"; then
-  echo 'local memory collector: enabled and active' >&2
-else
-  echo 'local memory collector is disabled or inactive' >&2; status=1
-fi
-config="$HOME/.config/jarvis-memory"
-if [[ ! -r "$config/collector.env" ]]; then echo 'capture credentials are missing' >&2; exit 1; fi
-. "$config/collector.env"
-"$HOME/.local/share/jarvis-memory/current/.venv/bin/python" - "$machine" "$config/collector.json" >&2 <<'PYMEM' || status=1
-import os
-import sys
-from pathlib import Path
-
-import httpx
-from jarvis.collector import CollectorConfig
-from jarvis.memory_capture import CaptureLanes
-from provider_runtime.agent_runtime.archive import ARCHIVE_CONTRACT_REVISION
-
-config = CollectorConfig.load(Path(sys.argv[2]))
-if config.machine != sys.argv[1] or not config.homes:
-    sys.exit("unexpected collector machine or empty profile set")
-try:
-    with httpx.Client(trust_env=False, follow_redirects=False, timeout=10) as client:
-        response = client.get(config.service_url + "/v1/memory/lanes",
-                              headers={"Authorization": "Bearer " + os.environ[config.bearer_env]})
-        response.raise_for_status()
-        result = CaptureLanes.model_validate_json(response.content)
-except (httpx.HTTPError, ValueError, KeyError):
-    sys.exit("authenticated capture-lane request failed")
-if result.contract_revision != ARCHIVE_CONTRACT_REVISION:
-    sys.exit("incompatible capture contract")
-statuses = {}
-for entry in result.lanes:
-    account = entry.lane.account
-    if (entry.lane.machine != config.machine or account not in config.homes
-            or entry.lane.provider != config.homes[account].provider or account in statuses):
-        sys.exit("unexpected capture lane")
-    if entry.status == "active" and (entry.receipt is None or entry.receipt.lane != entry.lane):
-        sys.exit("active capture lane has no matching receipt")
-    statuses[account] = entry.status
-for account in sorted(config.homes):
-    print(f"capture baseline {account}: {statuses.get(account, 'not admitted')}")
-if any(statuses.get(account) != "active" for account in config.homes):
-    sys.exit("some configured profiles have no active capture baseline")
-PYMEM
 exit "$status"
 REMOTE
 ) || remote_status=$?

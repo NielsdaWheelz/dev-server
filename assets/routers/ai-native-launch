@@ -4,6 +4,8 @@ ai_profile_launch() {
   local provider="$1" executable="$2" address
   shift 2
   [[ -z "${SKID_MANAGED_SOCKET:-}" ]] || return 78
+  unset JARVIS_MEMORY_{CODEX,CLAUDE}_{PERSONAL,WORK,WORK2}_BEARER \
+    JARVIS_MEMORY_ANTIGRAVITY_PERSONAL_BEARER JARVIS_MEMORY_CAPTURE_BEARER
   unset SKID_REPLY_TO SKID_NATIVE_RECEIVER_PID SKID_NATIVE_PROFILE SKID_NATIVE_ACCESS SKID_NATIVE_CWD SKID_NATIVE_ARGV_SHA256
   if [[ -n "${TMUX_PANE:-}" && -t 0 && -t 1 ]] &&
     address="$(skid peer-address "$provider" "$$")"; then

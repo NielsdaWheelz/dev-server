@@ -54,42 +54,33 @@ before the desktop packages or the tmux version check.
    `ssh-keygen -R "$lookup" -f "$known_hosts"`. connect once with
    `ssh -o StrictHostKeyChecking=ask -o HostKeyAlgorithms=ssh-ed25519 desktop true`.
    compare the sha256 fingerprint with the physical console before accepting.
-3. on the mac, supply the complete four-file memory directory previously
-   rendered for that enrolled host. point at the private backup itself. it
-   contains `collector.json`, `collector.env`, `clients.env` and
-   `profiles.json`. do not send the fleet declaration or bearer store.
-   optionally pass the tower's saved kwin output configuration before first
-   plasma login. an existing layout is preserved.
+3. to restore a saved kwin display layout before first plasma login, run
+   the following command on the mac. skip it if you have no saved layout.
+   the helper checks the pinned ssh host, hardware target and operator.
+   it preserves an existing layout. use `--ssh-host ALIAS` for another pinned alias.
 
    ```sh
-   scripts/restore-workstation-private desktop "$desktop_bundle" --display-layout "$saved_layout"
+   scripts/restore-workstation-private desktop --display-layout "$saved_layout"
+   ```
+
+   then apply the host configuration.
+
+   ```sh
    ssh -t desktop 'cd ~/Projects/dev-server && ./workstation apply'
    ```
 
-   omit `--display-layout` when there is no saved layout. the restore checks
-   the existing ssh pin, matching owned hardware, operator and collector
-   identity before sending private data. the remote checkout must include
-   this helper at `~/Projects/dev-server`. an identical bundle can be supplied
-   again. a conflicting enrollment requires separate review. for the owned
-   laptop, use `scripts/restore-workstation-private arch "$arch_bundle"` with
-   its own credentials and configured remote access. if a host has no approved
-   bundle, continue with the ordinary apply and leave memory enrollment pending.
-   use `--ssh-host ALIAS`
-   for a different pinned ssh alias.
 4. for a replacement, identify its superseded skid member with `skid status`
    on an enrolled computer and retire that specific id with
    `skid remove DEVICE_ID`. issue a new invitation with `skid connect`, use
    `skid join --name desktop` on the tower, then run `skid connect` there
-   once. restore the existing memory bundle only to its authorized logical
-   host. a genuinely new machine or changed sharing scope needs a separate
-   authorization. a routine reinstall leaves the central jarvis history and
-   approved grants in place.
+   once. configure memory access separately. a new machine or changed
+   sharing scope needs separate authorization.
 
 ## enroll and verify
 
 1. verify the [network, skid and memory enrollment](../README.md#enroll-the-desktop).
-   keep the evaluated network policies, provider credentials, memory declaration
-   and generated bundles in private storage. restore user files from backups.
+   keep the evaluated network policies and provider credentials in private
+   storage. restore user files from backups.
 2. reboot to the graphical login screen. before logging in, verify ssh,
    docker and a remote skid session. ask jarvis for a desktop worker and
    verify its handle opens on the tower.

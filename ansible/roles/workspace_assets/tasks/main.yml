@@ -17,6 +17,23 @@
     - assets/memory
     - assets/skidbladnir
 
+- name: Remove obsolete memory provisioning files from the installed workspace
+  ansible.builtin.file:
+    path: "/home/{{ devbox_user }}/.local/share/dev-server/{{ item }}"
+    state: absent
+  become_user: "{{ devbox_user }}"
+  loop:
+    - lib/memory.sh
+    - assets/memory/profile-config.py
+    - assets/memory/release-pin.json
+    - assets/memory/jarvis-memory-collector.service
+    - scripts/memory-config.py
+
+- name: Install the root-owned gateway ingress library
+  ansible.builtin.copy: { src: "{{ playbook_dir }}/../../lib/gateway-ingress.sh",
+                          dest: /usr/local/libexec/dev-server-gateway/,
+                          owner: root, group: root, mode: "0644", directory_mode: "0755" }
+
 - name: Install exact runtime libraries
   ansible.builtin.copy:
     src: "{{ playbook_dir }}/../../lib/{{ item }}"
@@ -30,7 +47,6 @@
     - dotfiles.sh
     - ai-tools.sh
     - codex-statusline.py
-    - memory.sh
     - skidbladnir.sh
     - activation.sh
     - activation.py
@@ -74,13 +90,13 @@
     group: "{{ devbox_user }}"
     mode: "0755"
 
-- name: Install the declared memory deployment assets
+- name: Install the v1 profile compatibility stub
   ansible.builtin.copy:
-    src: "{{ playbook_dir }}/../../assets/memory/"
-    dest: "/home/{{ devbox_user }}/.local/share/dev-server/assets/memory/"
+    src: "{{ playbook_dir }}/../../assets/memory/profile-env.sh"
+    dest: "/home/{{ devbox_user }}/.local/share/dev-server/assets/memory/profile-env.sh"
     owner: "{{ devbox_user }}"
     group: "{{ devbox_user }}"
-    mode: preserve
+    mode: "0644"
 
 - name: Install skid configuration and bootstrap pin
   ansible.builtin.copy:

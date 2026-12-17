@@ -42,10 +42,8 @@ remote hosts via ssh or mosh until skid2 is ready. `verify-mosh` requires the
 commissioned `macbook`.
 
 signed skid v0.24.2 and unified apply are deployed on macbook and devbox. their
-approved terminal cutovers are complete. memory profiles and collectors pass
-installed functional qualification; owner-approved profile and host deferrals
-remain in the [activation issue](docs/issues/universal-memory-activation.md).
-devbox also defers busy docker activation. arch has since passed cold and
+approved terminal cutovers are complete. devbox defers busy docker activation.
+arch has since passed cold and
 repeat codex daemon activation.
 remaining qualification is recorded
 [here](docs/issues/unified-apply-qualification.md).
@@ -152,9 +150,8 @@ a later subsystem failure can leave earlier changes applied; rerun after repair.
 there is no whole-host transaction or duplicated all-host admission gate.
 
 host apply stages its declared inputs, then installs packages, dotfiles, personal
-policy and ai tools. skid hosts continue with memory, skid and native daemon
-maintenance. the final
-activation runs in a target-local one-shot so it survives the invoking daemon's
+policy and ai tools. skid hosts continue with skid and native daemon maintenance.
+the final activation runs in a target-local one-shot so it survives the invoking daemon's
 loss. an unresolved result blocks another activation; inspect
 `~/.local/state/dev-server/apply.json` and actual owners before retrying. this is
 not a whole-host transaction; one apply per host at a time is a precondition.
@@ -190,8 +187,7 @@ managed files use compare-before-write and same-filesystem atomic promotion.
 verify bytes and mode before rename; preserve credentials and account state.
 a managed file is entirely repo-owned except explicitly named parser-backed
 keys, currently cursor's `remote.SSH.remotePlatform`, codex's `tui.status_line`
-and `tui.status_line_use_colors`, claude's `statusLine` and
-`cleanupPeriodDays`, and the native `jarvis-memory` MCP server entry.
+and `tui.status_line_use_colors`, and claude's `statusLine` and `cleanupPeriodDays`.
 `~/.zshrc` also preserves standalone skid's existing `skidbladnir managed zsh
 prompt` preamble and `skidbladnir managed shell` suffix byte-for-byte. the
 `# >>> ... >>>` / `# <<< ... <<<` marker pairs must be complete, unique and at
@@ -280,8 +276,8 @@ each host user has one canonical native command per provider:
 the managed host-user home, independent of the caller's runtime `HOME`.
 provider dispatch executes
 those exact paths. the configured skid commands explicitly select ordinary
-account wrappers, whose account and memory-credential semantics remain owned by
-dev-server. skid injects no account, permission or daemon arguments.
+account wrappers. dev-server owns account selection. skid injects no account,
+permission or daemon arguments.
 the canonical commands may be upstream-managed symlinks. consumers retain the
 canonical path rather than a resolved release path, npm package path or copied
 executable. provider exec must remain native so skid observes the provider
@@ -291,7 +287,7 @@ process directly.
 |---|---|
 | upstream native installers | executable contents, release directories, integrity, selection, update metadata and native repair |
 | dev-server ai tools | run checked official installers for codex maintenance and missing claude; verify canonical native providers; install account wrappers and owned configuration |
-| dev-server launch, admission and memory configuration owners | remove inherited installer provenance before canonical native codex execution |
+| dev-server launch and admission owners | remove inherited installer provenance before canonical native codex execution |
 | user and upstream settings | upstream release selectors, account channels, automatic updates and manual upgrades; no repository provider-version pin |
 | skid | use existing account homes and the codex account wrapper, which execs the canonical command; verify its own integration |
 
@@ -338,19 +334,8 @@ resulting version and reports installation, version change or unchanged version.
 an invalid canonical command or symlink produces an `ACTION` for manual repair.
 the operator owns sign-in, migration, uninstallation and cleanup of legacy
 launchers or gemini cli. the human entry point is `~/bin/agy`; an accepted
-antigravity profile uses the same launcher. capture-only deployment uses the
-native `~/.gemini` state root. capture and access have separate grants.
-when access is enabled, apply installs the native streamable http
-`jarvis-memory` entry in mode `0600` `~/.gemini/config/mcp_config.json`.
-the entry uses `serverUrl` with the declared origin and slashful `/v1/mcp/`,
-`disabled: false` and the scoped bearer in `headers.Authorization`. apply
-migrates the owned legacy stdio entry, updates an owned http entry on token
-rotation and removes the owned entry on disconnect. apply renders two-space
-json, preserves unrelated entries and reports action on a conflicting entry.
-apply removes old helper files and filters the agy grant from installed
-`clients.env`. the agy launcher clears inherited memory bearer variables.
-after verifying the collector and publishing `current`, apply prunes other
-collector release directories.
+antigravity profile uses the same launcher. apply leaves the native mcp
+registry at `~/.gemini/config/mcp_config.json` untouched.
 
 the sealed `agy-research` launcher denies kernel reads and writes to the
 personal mcp registry, `~/Documents/code/prompts` and
@@ -365,7 +350,7 @@ is corrected. normal apply must not invoke a claude updater. codex's direct
 the [pipeline issue](docs/issues/codex-self-update-pipeline.md) explains why apply
 uses the checked official script instead.
 
-installation ownership is independent of account selection. the three owned
+installation ownership is independent of account selection. the two owned
 native invocation sites remove exactly `CODEX_MANAGED_BY_NPM`,
 `CODEX_MANAGED_BY_BUN`, `CODEX_MANAGED_BY_PNPM`,
 `CODEX_MANAGED_BY_VITE_PLUS` and `CODEX_MANAGED_PACKAGE_ROOT` from the child
@@ -374,9 +359,8 @@ render the managed owner home.
 
 | native invocation owner | preserved context and execution |
 |---|---|
-| account wrappers published by `ai_install_codex_profiles` in `lib/ai-tools.sh` | bare `codex` preserves nonempty `CODEX_HOME`, otherwise selects `owner_home/.codex`; work/work2 force their named homes; select only that account's memory credential and exec canonical codex with literal `"$@"` |
+| account wrappers published by `ai_install_codex_profiles` in `lib/ai-tools.sh` | bare `codex` preserves nonempty `CODEX_HOME`, otherwise selects `owner_home/.codex`; work/work2 force their named homes. exec canonical codex with literal `"$@"` |
 | codex branch of `ai_native_version` | retain fixed owner home, `.codex`, native admission and version validation; remove provenance only from the inspection child |
-| codex subprocess in `assets/memory/profile-config.py` | retain private staging home, native `mcp add/remove`, owned-key validation and publication; remove provenance from its copied environment |
 
 sanitation emits no message and changes no parent environment or running client.
 claude behavior, unrelated environment, arguments and existing errors/exit status
@@ -405,11 +389,13 @@ ordinary host apply owns providers, account wrappers and daemon maintenance. ups
 cli/protocol changes can still need integration maintenance; shared canonical
 paths are not a promise of compatibility with every future release.
 
-`ai_install_codex_profiles` owns codex wrapper rendering/publication and the shared
-memory credential helper. callers provide the existing owner home/assets context,
-prepare directories and admit native codex. `ai_install_profiles` validates the
-declared claude wrapper first, calls the codex owner, then publishes `claude-work`
-and `claude-work2`. no skid identity plugin is staged or published.
+`ai_install_codex_profiles` renders and publishes the codex wrappers. callers
+provide the existing owner home/assets context, prepare directories and admit
+native codex. `ai_install` installs the v1 compatibility stub before provider
+admission so existing wrappers use it even when a provider returns status 2.
+`ai_install_profiles` installs the shared launcher before publishing the codex,
+agy and named claude wrappers.
+no skid identity plugin is staged or published.
 full host apply retains that composition; provider-specific publication adds no
 public command or selector.
 
@@ -422,7 +408,7 @@ claude resolves to its existing native executable. normal homes remain
 `.claude`, `.claude-work` and `.claude-work2`, with existing override and account-selection
 semantics. they are shared user state.
 preserve authentication, configuration, history, memories, plugins and trust.
-named claude wrappers select their matching `CLAUDE_CONFIG_DIR` and own bearer.
+named claude wrappers select their matching `CLAUDE_CONFIG_DIR`.
 new homes require their own login.
 
 `assets/skidbladnir/config.yaml` declares the profile keys, labels and order
@@ -451,7 +437,7 @@ effective thread before cognition resumes.
 `assets/claude/statusline.sh` is installed as
 `~/bin/claude-statusline`, and all three claude account `settings.json` files carry a
 repo-owned `statusLine` key pointing at it. `cleanupPeriodDays` is globally
-36,500 days on all three claude homes, before any memory activation. this retains
+36,500 days on all three claude homes. this retains
 other claude application data too; disk consumption is the deliberate cost.
 every other settings
 key, authentication, history, project instructions, and skills remain user-owned.
@@ -469,104 +455,18 @@ four cells of margin. the desktop usage band owns reset countdowns.
 
 ## universal memory host configuration
 
-the configured native machines are macbook, arch, desktop and devbox.
-each machine uses its own collector configuration and credentials. the
-installer verifies the collector declares the intended machine before applying
-its bundle. air runs no local coding agents and skips ai tools and memory
-staging and installation.
-[desktop enrollment](README.md#enroll-the-desktop).
+jarvis owns the private memory service, admission and sharing policy.
+workstation and devbox apply ignore legacy memory bundles. they preserve
+native `jarvis-memory` entries, including plain `:8445` urls, across codex,
+claude and agy. they do not provision bearers, collectors or memory routes on
+`:8443`. profile migration, credential removal and collector shutdown are
+separate cutover operations.
 
-jarvis hosts the single archive/tree/view/search library and private memory
-server. dev-server owns its host configuration, not another server, corpus,
-database, collector state store or inference service. the accepted product
-contract is jarvis's `docs/universal-memory.md`; jarvis's public `MemoryConfig`
-validator owns admission and sharing semantics.
-
-the declaration contains the twenty-four native `(machine, account)` lanes and
-`(devbox, jarvis)`. one common recipient/processor declaration governs recorded
-controller sharing authorizations. admission and connection are independent;
-unresolved controllers, authorizations and client identities remain disabled.
-the checked-in declaration denies every lane. nexus application access is a
-separate consumer handoff: native developer profiles do not grant nexus chats
-access or capture nexus conversations.
-
-the optional `nexus-owner` backend client is separate from these lanes.
-the same declaration names its configured viewer uuid, controller/authorization,
-independent connection, note admission and capture, and complete nexus model
-processor labels. required `capture` and nullable `capture_bearer_sha256` extend
-that declaration; jarvis validates the shared authority and distinct hashes.
-render two private files from it:
-
-- `nexus/client.json`: `{client,owner_user_id,mcp_url,bearer,connect,admit,capture,processors}`
-  for every configured owner, even when disconnected; `bearer` is null exactly
-  when `connect=false`. api and interactive workers use this file for admission
-  and optional memory tools. it contains no upload credential.
-- `nexus/capture.json`: `{owner_user_id,capture,admit,base_url,bearer}` only when
-  `capture && admit`; otherwise null. its upload-only bearer belongs to the
-  existing nexus background worker, which receives no memory read/save bearer.
-
-both files are literal null when the client is undeclared. no retired
-`Present`/`Absent` wrapper is accepted. `base_url` is the same private origin as
-the mcp endpoint, with no path, query or userinfo. `capture:nexus-owner` and
-`client:nexus-owner` are separate identities in the existing credential source;
-explicit rotation changes only the named active identity. disabling a scope
-removes its hash and published secret while retaining its private credential
-for later authorized re-enablement. no native host receives either nexus token.
-
-nexus owns private publication, validates matching owner/admit/capture fields,
-and mounts `MEMORY_CLIENT_CONFIG_PATH` only for api/interactive workers and
-`MEMORY_CAPTURE_CONFIG_PATH` only for the background publisher. release inputs
-are `NEXUS_MEMORY_CLIENT_CONFIG` and `NEXUS_MEMORY_CAPTURE_CONFIG`; compose uses
-`NEXUS_MEMORY_CAPTURE_CONFIG_FILE` at `/run/secrets/nexus-memory-capture.json`.
-capture is future-only and independent of `connect`; it grants no model tools.
-sharing changes remain stopped maintenance: drain admitted runs before changing
-owner/capture settings, retain pending exports on disable, and re-enable only
-the same source. historical import and owner migration remain out of scope.
-
-`scripts/memory-config.py` renders one private deployment bundle from the
-operator's declaration and existing credentials, using the pinned jarvis
-package's public validators. the first explicit rendering mints missing random
-256-bit `jmem_` capture/client bearers; later rendering preserves them. rotation
-is explicit. secrets and generated bundles live under ignored `secrets/memory/`,
-never checked-in assets. the server declaration contains only sha-256 hashes.
-configuration changes use jarvis's stopped maintenance boundary; an ordinary
-host apply cannot establish controller permission or rotate credentials.
-
-ordinary apply consumes the rendered host bundle when supplied, installing one
-collector as the owner: launchd on macbook, systemd user units on arch, desktop and devbox.
-the collector uses an exact qualified jarvis source revision and locked
-dependencies. central and collector releases are independently qualified against
-their shared capture, configuration and api contracts; their application
-revisions need not match. preparing a new collector release requires ordinary
-git read access to the pinned public universal-memory source under the owner
-account. build credentials are never copied into the deployment bundle,
-collector environment or native profiles. dependency preparation fails before
-profile/service changes and removes its newly owned incomplete candidate.
-it sweeps every thirty seconds without overlap, has no inference
-or database credentials, and keeps progress in central postgres. an absent
-bundle or pending release records an action; neither activates collection.
-ordinary convergence preserves credentials and leaves a matching active
-collector alone. changed collector inputs restart only this collector; failed
-activation leaves its active digest unchanged.
-
-connected profiles receive a scoped bearer and a native `jarvis-memory`
-streamable http entry. codex and claude use the private client environment
-and the declared `/v1/mcp` endpoint. agy uses its private registry and
-`/v1/mcp/` to avoid redirects. native configuration owners preserve unrelated
-settings. memory reconciliation leaves existing sessions running. verify each
-connection in a fresh session.
-
-on devbox, memory shares private HTTPS 8443 with skid and owns only
-`/v1/memory` and `/v1/mcp` in tailscale serve. each forwards to its identical
-path on `http://127.0.0.1:8768`; both `/v1/mcp` and `/v1/mcp/` must reach jarvis.
-reuse the existing serve inspector/mutator, reject funnel or a foreign handler,
-and preserve skid's root handler and every other port/path. the private bundle
-uses `https://<devbox-tailnet-host>:8443` as its origin. the privileged
-deployment principal owns that mutation. jarvis's listener and postgres remain
-loopback-only. jarvis deployment owns the server declaration at
-`/etc/jarvis/memory.json`, service maintenance and source cutover. configuring
-these files is source delivery; fleet installation, actual authorization and
-production activation retain their own qualification.
+v1 agy and named claude wrappers source
+`~/.local/share/dev-server/memory-profile.sh` under `set -eu` and call
+`jarvis_memory_profile_env`. install the [one-line stub](assets/memory/profile-env.sh)
+atomically. an empty file breaks both launchers. the six account wrappers
+discard inherited legacy bearer variables before starting a provider.
 
 ### native memory orientation
 

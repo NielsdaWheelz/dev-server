@@ -207,18 +207,10 @@ ai_install_antigravity() {
   fi
 }
 
-ai_install_profile_env() {
-  local home="$1"
-  ensure_directory "$home/.local/share/dev-server" 0755 >/dev/null || return 1
-  install_managed_file "$(dev_server_assets_dir)/memory/profile-env.sh" \
-    "$home/.local/share/dev-server/memory-profile.sh" 0644 shell.config
-}
-
 ai_install_codex_profiles() (
   local home stage command
 
   home="$(dev_server_home)"
-  ai_install_profile_env "$home" || return 1
 
   stage="$(mktemp -d "$home/bin/.codex-profiles.XXXXXX")" || return 1
   trap 'rm -rf -- "$stage"' EXIT
@@ -238,11 +230,6 @@ for command, account in accounts.items():
     if command != "codex":
         print(f'  {command}) export CODEX_HOME={shlex.quote(home + "/" + account)} ;;')
 print('  *) exit 64 ;;\nesac')
-print(f'source {shlex.quote(home + "/.local/share/dev-server/memory-profile.sh")}')
-print('case "$CODEX_HOME" in')
-for account, root in (("codex-personal", ".codex"), ("codex-work", ".codex-work"), ("codex-work2", ".codex-work2")):
-    print(f'  {shlex.quote(home + "/" + root)}) jarvis_memory_profile_env {shlex.quote(home)} {account} ;;')
-print(f'  *) jarvis_memory_profile_env {shlex.quote(home)} "" ;;\nesac')
 print('unset CODEX_MANAGED_BY_NPM CODEX_MANAGED_BY_BUN CODEX_MANAGED_BY_PNPM '
       'CODEX_MANAGED_BY_VITE_PLUS CODEX_MANAGED_PACKAGE_ROOT')
 print(f'source {shlex.quote(home + "/.local/share/dev-server/ai-native-launch")}')
@@ -263,6 +250,15 @@ PY
   done
   install_managed_file "$stage/route.json" "$home/.local/share/dev-server/codex-resume-route.json" 0644 shell.config
 )
+
+ai_install_profile_stub() {
+  local home stub
+  home="$(dev_server_home)"
+  stub="$(dev_server_assets_dir)/memory/profile-env.sh"
+  [[ -s "$stub" ]] || die "missing or empty profile stub: $stub"
+  ensure_directory "$home/.local/share/dev-server" 0755 >/dev/null || return 1
+  install_managed_file "$stub" "$home/.local/share/dev-server/memory-profile.sh" 0644 shell.config
+}
 
 ai_install_profiles() {
   local home profile command
@@ -563,6 +559,8 @@ ai_install() {
   local target="$1" account="${2:-}" home footers row enrolled footer_status=0
   ai_validate_inputs
   ai_install_dirs || return 1
+  # A provider conflict (status 2) leaves v1 wrappers in place.
+  ai_install_profile_stub || return 1
   if [[ -n "$account" ]]; then
     home="$(dev_server_home)"
     if ! enrolled="$(HOME="$home" "$(dev_server_assets_dir)/routers/agy-enrollment" apply "$target" <"$account" 2>&1)"; then

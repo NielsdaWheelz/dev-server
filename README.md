@@ -25,10 +25,7 @@ standalone `skid uninstall`; apply on a skid host installs it again. herdr and
 herdr-mobile commands are retired; apply does not discard workers.
 
 signed skid v0.24.2 is deployed on macbook and devbox after their approved
-terminal cutovers. memory profiles and collectors pass installed functional
-qualification; the owner-approved profile and host deferrals are tracked in the
-[activation issue](docs/issues/universal-memory-activation.md). devbox also defers
-docker activation while containers run. arch is outside this rollout. remaining checks are in
+terminal cutovers. devbox defers docker activation while containers run. arch is outside this rollout. remaining checks are in
 [qualification](docs/issues/unified-apply-qualification.md).
 there is no separate update, offline or configuration-only mode.
 
@@ -197,7 +194,7 @@ before apply and use the quiet-window procedure for replacements. apply verifies
 the app store tailscale installation and starts it when necessary.
 
 host configuration is applied in order: native packages, dotfiles, exact-host
-personal policy, ai tools, supplied memory configuration, skid and account daemon
+personal policy, ai tools, skid and account daemon
 maintenance where applicable. desktop login, reboot, busy containers, and tmux
 binary activation are reported as `DEFERRED`. repo-owned activation never forces
 them. native package installation/upgrade scripts can still restart their
@@ -274,13 +271,12 @@ maintenance path: its [shell pipeline can hide download failure](docs/issues/cod
 covers installation, manual context and repair. account daemons retain their
 separate upstream-managed packages and updates.
 
-account wrappers, native version inspection and the memory
-configuration writer remove `CODEX_MANAGED_BY_NPM`, `CODEX_MANAGED_BY_BUN`,
+account wrappers and native version inspection remove `CODEX_MANAGED_BY_NPM`, `CODEX_MANAGED_BY_BUN`,
 `CODEX_MANAGED_BY_PNPM`, `CODEX_MANAGED_BY_VITE_PLUS` and
 `CODEX_MANAGED_PACKAGE_ROOT` before invoking native codex. installer execution
 clears the same keys and forces dedicated cli selection; the
 [exact contract](SPEC.md#files-and-ai-tools) specifies preservation of upstream
-release/transport selectors. selected accounts, memory credentials and existing
+release/transport selectors. selected accounts and existing
 arguments remain intact. parent shells and running clients retain their
 environments. profile-command changes use ordinary hub yaml application.
 
@@ -322,9 +318,7 @@ updates and checks each account daemon; skid only observes existing account quot
 and terminal evidence. it neither manages daemon lifetime nor associates a
 provider conversation with a terminal.
 
-host-owned codex daemon maintenance passes through each ordinary account wrapper,
-loading only its memory credential before native exec. skid does not manage
-daemon startup, upgrade or shutdown.
+host-owned codex daemon maintenance passes through each ordinary account wrapper.
 
 the former shared codex services and exact discovery links are retired;
 cleanup-only deployment code is gone. account homes, credentials and native
@@ -367,89 +361,14 @@ disable sentinel. [claude directory reference](https://code.claude.com/docs/en/c
 ## universal memory
 
 jarvis owns the shared corpus, private server, admission and stopped cutover.
-this repository owns host collectors and native client configuration. the
-[default declaration](assets/memory/declaration.example.json) lists every
-lane with admission and connection disabled. record actual controllers,
-sharing authorization, recipients and processors before enabling a lane.
-native developer profiles do not grant nexus application chats access.
+workstation and devbox apply leave native mcp entries, including plain
+`:8445` urls, untouched. apply ignores old memory bundles and leaves existing
+collectors and credentials in place. profile migration and collector shutdown
+are separate cutover steps.
 
-render the private bundle with the qualified central jarvis release's python:
-
-```sh
-"$JARVIS_RELEASE/.venv/bin/python" scripts/memory-config.py \
-  --declaration secrets/memory/declaration.json \
-  --credentials secrets/memory/credentials.json \
-  --output secrets/memory/bundle \
-  --url "$MEMORY_URL" \
-  --home "macbook=$MACBOOK_HOME" \
-  --home "arch=$ARCH_HOME" \
-  --home "desktop=$DESKTOP_HOME" \
-  --home "devbox=$DEVBOX_HOME"
-```
-
-declare the same origin in the input; devbox requires its private tailscale
-HTTPS origin on port 8443. memory owns only `/v1/memory` and `/v1/mcp`, preserving
-skid's root handler. rendering creates missing scoped bearers once and preserves
-existing credentials. `--rotate capture:macbook` or
-`--rotate client:macbook:codex-personal` rotates only the named current identity.
-the entire generated bundle is private; only `server.json` contains hashes.
-jarvis's installer consumes that file separately. distribute only each host's
-own directory under ignored `secrets/memory/bundle/<host>`.
-
-the optional `nexus_client` declaration names one configured viewer, complete
-selected processor labels, and independent `connect`, `admit` and required
-`capture` flags. provide nullable `capture_bearer_sha256`; rendering fills hashes
-from the one private credential source. the two nexus files are separate:
-
-- `bundle/nexus/client.json` goes to api/interactive workers through
-  `MEMORY_CLIENT_CONFIG_PATH`. it remains present for a configured owner when
-  `connect=false`, with `bearer:null`, so capture admission stays independent of
-  memory tool access. `--rotate client:nexus-owner` rotates only its mcp token.
-- `bundle/nexus/capture.json` goes only to the existing background worker through
-  `MEMORY_CAPTURE_CONFIG_PATH`. it contains an upload-only token when
-  `capture && admit`, otherwise literal null. `--rotate capture:nexus-owner`
-  rotates only that token. it grants no memory reads, notes or model tools.
-
-both files are literal null when nexus is undeclared. nexus's stopped release
-publication accepts `NEXUS_MEMORY_CLIENT_CONFIG` and `NEXUS_MEMORY_CAPTURE_CONFIG`,
-validates their matching owner/admit/capture fields, and mounts the publisher at
-`/run/secrets/nexus-memory-capture.json` using `NEXUS_MEMORY_CAPTURE_CONFIG_FILE`.
-neither nexus token enters native host bundles. owner librarian send and
-failed/cancelled retry may read memory and append admitted notes; future terminal
-turns enter capture independently. other viewers and automated helpers receive
-no memory grant. drain admitted runs before changing capture settings; disabling
-capture preserves pending exports and captured history. historical import and
-owner migration are deferred.
-
-ordinary `apply` installs a collector from
-[`release-pin.json`](assets/memory/release-pin.json) and reconciles connected
-profiles. it neither changes sharing authority nor rotates credentials. the
-collector is a launchd owner job on macbook or a systemd user unit on linux.
-desktop uses its own collector and client credentials. supply its private bundle
-after jarvis accepts the desktop lanes. [desktop enrollment](#enroll-the-desktop).
-before preparing a new release, ensure ordinary git read access to the pinned
-public universal-memory source under that owner account. build credentials stay
-outside the bundle and collector/native runtime environment.
-an absent bundle or pending source pin reports an action. verification failure
-reports deferred activation without advancing the active digest.
-
-connected codex and claude profiles use a private bearer environment and a
-native `jarvis-memory` entry at `/v1/mcp`.
-[codex MCP](https://learn.chatgpt.com/docs/extend/mcp?surface=cli) ·
-[claude MCP](https://code.claude.com/docs/en/mcp).
-
-connected agy uses native streamable http at `/v1/mcp/` to avoid redirects.
-apply migrates the owned legacy entry to native `jarvis-memory` and removes
-the old helper files. the scoped bearer lives in mode `0600`
-`~/.gemini/config/mcp_config.json`. apply formats the registry as two-space
-json and preserves other servers. verify the connection in a fresh session
-after apply.
-[agy rollout checks](docs/issues/agy-native-memory-rollout.md).
-
-memory shares private https 8443 with skid and owns only
-`/v1/memory` and `/v1/mcp`; skid's root handler and unrelated handlers remain
-intact. funnel and foreign owned handlers refuse activation.
-[remaining host qualification](docs/issues/universal-memory-activation.md).
+the v1 agy and claude wrappers still call `jarvis_memory_profile_env`.
+apply installs a [no-op function](assets/memory/profile-env.sh) at
+`~/.local/share/dev-server/memory-profile.sh` so both can start under `set -eu`.
 
 ## agent fleet
 
@@ -533,10 +452,7 @@ dev-server writes no roster or generated runtime config.
    run `skid connect` on the mac and enter its private invitation with
    `skid join --name desktop` on the tower. run `skid connect` on the tower
    once to publish its gateway. sign in to the profiles you intend to use.
-4. shared memory has its own enrollment. the serving jarvis release must
-   admit desktop lanes. render the owner declaration and install the private
-   desktop bundle before running workstation apply. verify the collector
-   baseline, a native memory read, and capture under the intended profile.
+4. configure [memory](#universal-memory) separately for the intended profiles.
 5. reboot and leave the tower at graphical login. run the
    [post-reboot checks](#verify-a-workstation-after-reboot) from the mac.
 
@@ -555,10 +471,9 @@ scripts/verify-workstation desktop --skid-terminal
 ```
 
 use `arch` for the huawei. the first form opens a fresh key-only ssh
-connection, reports the boot id, queries the local docker engine, and checks
-the user collector and its authenticated capture baseline for each configured
-profile. compare the boot id with the previous run to prove a reboot occurred.
-an absent or pending lane is reported by account. the second form also starts
+connection, reports the boot id and queries the local docker engine.
+compare the boot id with the previous run to prove a reboot occurred.
+the second form also starts
 one plain skid terminal, verifies its hostname against ssh and closes the
 exact terminal it created. either form exits nonzero on a failed selected
 check. neither form sends a provider or jarvis request.
@@ -572,7 +487,7 @@ two checks need a real request. record their results separately.
   instructions. from an enrolled profile on a second machine, search for the
   phrase and open the captured request and reply. verify both records show
   the intended source machine and account. a signed-out or skipped profile
-  stays unverified. an active baseline alone does not prove a new turn was captured.
+  stays unverified.
 - to verify jarvis placement, ask jarvis in its ordinary owner chat to start
   a worker on the named machine, run `hostnamectl --static`, and return the
   output and terminal handle. inspect that exact handle with `skid info` and
@@ -703,7 +618,6 @@ reach each host through the fixed skid cli (see [agent fleet](#agent-fleet)).
 | file installation and result reporting | `lib/common.sh` |
 | workstation packages, personal policy, dotfiles, tmux activation | `lib/packages-*.sh`, `lib/personal-*.sh`, `lib/dotfiles.sh`, `lib/tmux.sh` |
 | ai binaries and account commands | `lib/ai-tools.sh`, `assets/routers/ai-profile` |
-| memory bundle, collectors and native client configuration | `scripts/memory-config.py`, `lib/memory.sh`, `assets/memory/`, `ansible/roles/memory/` |
 | devbox github identity and ssh client policy | `ansible/roles/github/`; `devbox` owns account enrollment checks |
 | standalone skid consumer and personal yaml | `lib/skidbladnir.sh`, `assets/skidbladnir/` |
 | devbox host configuration | `ansible/roles/`, `cloud-init-devbox.template.yaml` |

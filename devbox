@@ -570,14 +570,9 @@ render_cloud_init() {
 
 devbox_snapshot() {
   local root="$1" agy_input
-  local -a private_inputs=()
-  if [[ -d "$root/secrets/memory/bundle/devbox" ]]; then
-    private_inputs+=("secrets/memory/bundle/devbox")
-  fi
   agy_input="$(skidbladnir_agy_input "$root")" || return 1
-  if [[ -n "$agy_input" ]]; then private_inputs+=("$agy_input"); fi
   dev_server_declared_snapshot "$root" \
-    ansible ansible.cfg assets cloud-init-devbox.template.yaml lib "${private_inputs[@]}"
+    ansible ansible.cfg assets cloud-init-devbox.template.yaml lib ${agy_input:+"$agy_input"}
 }
 
 devbox_stage_declared_inputs() {
@@ -594,13 +589,6 @@ devbox_stage_declared_inputs() {
     die 'could not stage devbox assets'
   cp -Rp "$base_dir/lib" "$devbox_declared_stage/lib" ||
     die 'could not stage devbox libraries'
-  if [[ -d "$base_dir/secrets/memory/bundle/devbox" ]]; then
-    install -d -m 0700 "$devbox_declared_stage/secrets/memory/bundle" ||
-      die 'could not stage private memory inputs'
-    cp -Rp "$base_dir/secrets/memory/bundle/devbox" \
-      "$devbox_declared_stage/secrets/memory/bundle/" ||
-      die 'could not stage private memory bundle'
-  fi
   skidbladnir_stage_agy_input "$base_dir" "$devbox_declared_stage" ||
     die 'could not stage the private agy account input'
   cp -p "$base_dir/ansible.cfg" "$base_dir/cloud-init-devbox.template.yaml" \

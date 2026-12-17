@@ -17,8 +17,6 @@ source "$base_dir/lib/personal-desktop.sh"
 source "$base_dir/lib/personal-macos.sh"
 # shellcheck source=lib/ai-tools.sh
 source "$base_dir/lib/ai-tools.sh"
-# shellcheck source=lib/memory.sh
-source "$base_dir/lib/memory.sh"
 # shellcheck source=lib/skidbladnir.sh
 source "$base_dir/lib/skidbladnir.sh"
 # shellcheck source=lib/activation.sh
@@ -100,17 +98,12 @@ workstation_report_deferrals() {
 
 workstation_snapshot() {
   (($# == 1)) || die 'workstation_snapshot needs one declared-input root'
-  local root="$1" agy_input
-  local -a private_inputs=()
+  local root="$1" agy_input=''
   if [[ "$workstation_target" != air ]]; then
-    if [[ -d "$root/secrets/memory/bundle/$workstation_target" ]]; then
-      private_inputs+=("secrets/memory/bundle/$workstation_target")
-    fi
     agy_input="$(skidbladnir_agy_input "$root")" || return 1
-    if [[ -n "$agy_input" ]]; then private_inputs+=("$agy_input"); fi
   fi
   dev_server_declared_snapshot "$root" lib assets ${workstation_manifests[@]+"${workstation_manifests[@]}"} \
-    ${private_inputs[@]+"${private_inputs[@]}"}
+    ${agy_input:+"$agy_input"}
 }
 
 workstation_cleanup_on_exit() {
@@ -156,13 +149,6 @@ workstation_stage_declared_inputs() {
   cp -Rp "$base_dir/lib" "$workstation_declared_stage/lib" ||
     die 'could not stage workstation libraries'
   if [[ "$workstation_target" != air ]]; then
-    if [[ -d "$base_dir/secrets/memory/bundle/$workstation_target" ]]; then
-      install -d -m 0700 "$workstation_declared_stage/secrets/memory/bundle" ||
-        die 'could not stage private memory configuration'
-      cp -Rp "$base_dir/secrets/memory/bundle/$workstation_target" \
-        "$workstation_declared_stage/secrets/memory/bundle/" ||
-        die 'could not stage private memory inputs'
-    fi
     skidbladnir_stage_agy_input "$base_dir" "$workstation_declared_stage" ||
       die 'could not stage the private agy account input'
   fi
@@ -195,8 +181,6 @@ workstation_stage_declared_inputs() {
   dotfiles_stage_ssh_fleet "$workstation_target" "$workstation_declared_stage/assets/security" || return 1
   # shellcheck source=lib/ai-tools.sh
   source "$workstation_declared_stage/lib/ai-tools.sh"
-  # shellcheck source=lib/memory.sh
-  source "$workstation_declared_stage/lib/memory.sh"
   # shellcheck source=lib/skidbladnir.sh
   source "$workstation_declared_stage/lib/skidbladnir.sh"
   # shellcheck source=lib/activation.sh
@@ -261,7 +245,7 @@ workstation_preflight() {
 workstation_apply() {
   workstation_select_target
 
-  local memory_status status ai_status=0 before_pending account=''
+  local status ai_status=0 before_pending account=''
   if [[ "$workstation_target" != air ]]; then
     skidbladnir_release_pin >/dev/null || return "$?"
   fi
@@ -308,11 +292,6 @@ workstation_apply() {
       if ((dev_server_result_actions + dev_server_result_deferrals == before_pending)); then
         render_result ACTION 'AI tools' 'installation requires attention'
       fi
-    fi
-    if memory_install "$workstation_platform" "$workstation_target" \
-      "$workstation_declared_stage/secrets/memory/bundle/$workstation_target"; then :; else
-      memory_status=$?
-      ((memory_status == 2)) || die 'could not install universal memory host configuration'
     fi
     if skidbladnir_apply "$workstation_platform"; then :; else
       status=$?
