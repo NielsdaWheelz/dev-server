@@ -21,19 +21,6 @@ shift
 case $cmd in
   launchctl)
     case "$*" in
-      "print system/com.openssh.sshd")
-        case $REMOTE in
-          on) exit 0 ;;
-          error) echo "sudo: authorization failed" >&2; exit 1 ;;
-        esac ;;
-      "print-disabled system")
-        case $REMOTE in
-          enabled) echo '  "com.openssh.sshd" => enabled' ;;
-          missing) echo '  "other" => disabled' ;;
-          *) echo '  "com.openssh.sshd" => disabled' ;;
-        esac
-        [[ $REMOTE != disabled-error ]]
-        exit ;;
       "print system/com.nielseriknandal.dev-server.firewall")
         if [[ -f $HOME/loaded ]]; then exit 0; fi ;;
       "bootout system/com.nielseriknandal.dev-server.firewall")
@@ -184,28 +171,11 @@ echo "    state = active"
         self.worker.unlink()
         self.bootstrap("macbook", status=1)
 
-    def test_air_requires_persistent_sshd_disable(self):
-        self.fleet.touch()
-        for state in ("enabled", "missing", "disabled-error"):
-            with self.subTest(state=state):
-                self.log.write_text("")
-                self.bootstrap("air", REMOTE=state, status=1)
-                self.assertEqual(self.log.read_text().splitlines(), [
-                    "launchctl print system/com.openssh.sshd", "launchctl print-disabled system",
-                ])
-                self.assertTrue(self.legacy.exists())
-                self.assertTrue(self.fleet.exists())
-
-    def test_air_requires_remote_login_off(self):
-        self.fleet.touch()
-        self.assertIn("remote login", self.bootstrap("air", REMOTE="on", status=1))
-        self.assertIn("authorization failed", self.bootstrap("air", REMOTE="error", status=1))
-        self.assertEqual(self.log.read_text(), "launchctl print system/com.openssh.sshd\n" * 2)
-        self.assertTrue(self.fleet.exists())
-        self.assertTrue(self.legacy.exists())
-        self.log.write_text("")
+    def test_air_teardown_and_key_only_without_worker(self):
+        self.worker.unlink()
         self.bootstrap("air", rules='anchor "dev-server" all')
-        self.assertFalse(self.fleet.exists())
+        self.assertTrue(self.fleet.exists())
         self.assertFalse(self.legacy.exists())
+        self.assertIn("kbdinteractiveauthentication no", self.fleet.read_text())
         self.assertIn("pfctl -f /etc/pf.conf", self.log.read_text())
         self.assertFalse((self.home / "bin/agy").exists())

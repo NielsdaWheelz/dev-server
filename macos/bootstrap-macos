@@ -20,18 +20,9 @@ system_service_loaded() {
 }
 
 conf=/etc/ssh/sshd_config.d
-if [[ $1 == air ]]; then
-  if system_service_loaded com.openssh.sshd ||
-     ! disabled=$(sudo launchctl print-disabled system) ||
-     ! grep -Eq '^[[:space:]]*"com\.openssh\.sshd" => disabled[[:space:]]*$' <<<"$disabled"; then
-    echo "turn off remote login in system settings > general > sharing" >&2
-    exit 1
-  fi
-  sudo rm -f "$conf/00-dev-server.conf" "$conf/00-fleet.conf"
-else
-  candidate=$(mktemp "$HOME/.fleet-sshd.XXXXXX")
-  trap 'rm -f "$candidate"' EXIT
-  cat >"$candidate" <<'EOF'
+candidate=$(mktemp "$HOME/.fleet-sshd.XXXXXX")
+trap 'rm -f "$candidate"' EXIT
+cat >"$candidate" <<'EOF'
 passwordauthentication no
 kbdinteractiveauthentication no
 pubkeyauthentication yes
@@ -41,18 +32,17 @@ gatewayports no
 allowtcpforwarding yes
 allowusers nnandal
 EOF
-  sudo install -o root -g wheel -m 0644 "$candidate" "$conf/00-fleet.conf"
-  sudo rm -f "$conf/00-dev-server.conf"
-  effective=$(sudo /usr/sbin/sshd -T -C user=nnandal,host=100.64.0.1,addr=100.64.0.1)
-  while read -r key value; do
-    [[ $(grep "^$key " <<<"$effective") == "$key $value" ]] || {
-      echo "unexpected effective sshd setting for $key" >&2
-      exit 1
-    }
-  done <"$candidate"
-  rm -f "$candidate"
-  trap - EXIT
-fi
+sudo install -o root -g wheel -m 0644 "$candidate" "$conf/00-fleet.conf"
+sudo rm -f "$conf/00-dev-server.conf"
+effective=$(sudo /usr/sbin/sshd -T -C user=nnandal,host=100.64.0.1,addr=100.64.0.1)
+while read -r key value; do
+  [[ $(grep "^$key " <<<"$effective") == "$key $value" ]] || {
+    echo "unexpected effective sshd setting for $key" >&2
+    exit 1
+  }
+done <"$candidate"
+rm -f "$candidate"
+trap - EXIT
 
 firewall=com.nielseriknandal.dev-server.firewall
 if system_service_loaded "$firewall"; then
